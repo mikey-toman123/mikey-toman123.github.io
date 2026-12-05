@@ -1,12 +1,325 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>My Website</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sthapatya | Pre-construction planning</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root { --paper:#f7f1e3; --ink:#14284b; --clay:#a84a2a; --gold:#b8923a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:Inter,sans-serif; color:var(--ink); background-color:var(--paper);
+    background-image:linear-gradient(rgba(20,40,75,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(20,40,75,.06) 1px,transparent 1px);
+    background-size:32px 32px; }
+  header { display:flex; align-items:center; gap:12px; padding:14px 20px; background:var(--ink); color:var(--paper); border-bottom:4px double var(--gold); }
+  header img { height:40px; }
+  .brand { font:700 26px 'Cormorant Garamond',serif; letter-spacing:4px; margin-right:auto; }
+  main { max-width:820px; margin:32px auto; padding:0 16px; }
+  .card { background:#fffdf7; border:4px double var(--gold); border-radius:6px; padding:28px; }
+  h1,h2 { font-family:'Cormorant Garamond',serif; margin-top:0; }
+  h1 { font-size:38px; } h2 { font-size:30px; }
+  label { display:block; font-weight:600; margin:14px 0 6px; }
+  input,select { width:100%; padding:11px; font:inherit; border:1px solid #bbb09a; border-radius:5px; background:#fff; }
+  button { font:600 15px Inter,sans-serif; padding:12px 20px; margin:16px 8px 0 0; border:1px solid var(--clay); border-radius:5px; background:var(--clay); color:#fff; cursor:pointer; }
+  button.alt { background:transparent; color:var(--clay); }
+  header button { margin:0; border-color:var(--gold); background:transparent; color:var(--paper); padding:8px 12px; }
+  .note { font-size:13px; color:#6b6250; }
+  .project { border-top:1px solid #ddd3bd; padding:14px 0; }
+  .row { display:flex; align-items:center; gap:10px; border-top:1px solid #ddd3bd; padding:8px 0; }
+  .row span { flex:1; }
+  .row button { margin:0; padding:4px 14px; }
+  header #avatar { width:42px; height:42px; padding:0; border-radius:50%; background:var(--gold); color:var(--ink); font-size:18px; }
+  header #avatar[hidden] { display:none; }
+  .row { flex-wrap:wrap; }
+  .row input { width:90px; padding:6px; text-align:center; }
+  .unit { width:60px; font-size:13px; color:#6b6250; }
+  .tag { font-size:12px; color:var(--clay); }
+  td,th { text-align:left; padding:6px 14px 6px 0; border-bottom:1px solid #ddd3bd; }
+  .error { color:#a11212; font-weight:600; }
+  svg { width:100%; max-height:260px; margin-top:10px; }
+</style>
 </head>
-<body style="font-family: sans-serif; text-align: center; padding: 40px 16px;">
-  <h1>My website is live!</h1>
-  <p>More coming soon.</p>
+<body>
+<header>
+  <img src="logo.png" alt="" onerror="this.remove()">
+  <span class="brand">STHAPATYA</span>
+  <button id="langButton" type="button">A / अ / ಅ</button>
+  <button id="avatar" type="button" aria-label="Profile" hidden></button>
+</header>
+<main><div class="card" id="screen"></div></main>
+
+<script>
+const TEXT = {
+  en: { hero:"Ancient wisdom. Modern building.", intro:"Plan your building before you build it. Free for everyone.",
+    start:"Start as guest", soon:"As a guest, your details stay only in this browser.",
+    profile:"Tell us about you", name:"Your name", company:"Company or college (optional)", role:"Your role", next:"Continue",
+    roles:["Civil engineer","Architect","Student","Contractor","Building enthusiast"],
+    thanks:"Thank you for joining", dash:"Your projects", empty:"You have no projects yet.", create:"Create new project",
+    pname:"Project name", type:"What are you building?", types:["House","School","Hospital","Office","Temple"],
+    length:"Length (metres)", width:"Width (metres)", save:"Save project", back:"Back",
+    area:"Area", perimeter:"Perimeter", diagonal:"Diagonal (to check square corners)", golden:"Golden ratio width for this length",
+    outline:"Plot outline only, not a construction drawing. An engineer must verify all designs.", remove:"Delete", sure:"Delete this project?" },
+  hi: { hero:"प्राचीन ज्ञान। आधुनिक निर्माण।", intro:"निर्माण से पहले अपनी इमारत की योजना बनाएँ। सबके लिए मुफ़्त।",
+    start:"अतिथि के रूप में शुरू करें", soon:"Google साइन-इन अगले भाग में आएगा। अभी आपका विवरण केवल इसी ब्राउज़र में रहता है।",
+    profile:"अपने बारे में बताएँ", name:"आपका नाम", company:"कंपनी या कॉलेज (वैकल्पिक)", role:"आपकी भूमिका", next:"आगे बढ़ें",
+    roles:["सिविल इंजीनियर","वास्तुकार","विद्यार्थी","ठेकेदार","निर्माण प्रेमी"],
+    thanks:"जुड़ने के लिए धन्यवाद", dash:"आपकी परियोजनाएँ", empty:"अभी कोई परियोजना नहीं है।", create:"नई परियोजना बनाएँ",
+    pname:"परियोजना का नाम", type:"आप क्या बना रहे हैं?", types:["घर","विद्यालय","अस्पताल","कार्यालय","मंदिर"],
+    length:"लंबाई (मीटर)", width:"चौड़ाई (मीटर)", save:"परियोजना सहेजें", back:"वापस",
+    area:"क्षेत्रफल", perimeter:"परिमाप", diagonal:"विकर्ण (कोने समकोण जाँचने के लिए)", golden:"इस लंबाई के लिए स्वर्ण अनुपात चौड़ाई",
+    outline:"यह केवल भूखंड की रूपरेखा है, निर्माण नक्शा नहीं। हर डिज़ाइन इंजीनियर से जाँच करवाएँ।", remove:"हटाएँ", sure:"यह परियोजना हटाएँ?" },
+  kn: { hero:"ಪ್ರಾಚೀನ ಜ್ಞಾನ. ಆಧುನಿಕ ನಿರ್ಮಾಣ.", intro:"ಕಟ್ಟುವ ಮೊದಲು ನಿಮ್ಮ ಕಟ್ಟಡವನ್ನು ಯೋಜಿಸಿ. ಎಲ್ಲರಿಗೂ ಉಚಿತ.",
+    start:"ಅತಿಥಿಯಾಗಿ ಪ್ರಾರಂಭಿಸಿ", soon:"Google ಸೈನ್-ಇನ್ ಮುಂದಿನ ಭಾಗದಲ್ಲಿ ಬರುತ್ತದೆ. ಸದ್ಯ ನಿಮ್ಮ ವಿವರಗಳು ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಮಾತ್ರ ಇರುತ್ತವೆ.",
+    profile:"ನಿಮ್ಮ ಬಗ್ಗೆ ತಿಳಿಸಿ", name:"ನಿಮ್ಮ ಹೆಸರು", company:"ಕಂಪನಿ ಅಥವಾ ಕಾಲೇಜು (ಐಚ್ಛಿಕ)", role:"ನಿಮ್ಮ ಪಾತ್ರ", next:"ಮುಂದುವರಿಸಿ",
+    roles:["ಸಿವಿಲ್ ಎಂಜಿನಿಯರ್","ವಾಸ್ತುಶಿಲ್ಪಿ","ವಿದ್ಯಾರ್ಥಿ","ಗುತ್ತಿಗೆದಾರ","ನಿರ್ಮಾಣ ಆಸಕ್ತರು"],
+    thanks:"ಸೇರಿದ್ದಕ್ಕೆ ಧನ್ಯವಾದಗಳು", dash:"ನಿಮ್ಮ ಯೋಜನೆಗಳು", empty:"ಇನ್ನೂ ಯಾವುದೇ ಯೋಜನೆಗಳಿಲ್ಲ.", create:"ಹೊಸ ಯೋಜನೆ ರಚಿಸಿ",
+    pname:"ಯೋಜನೆಯ ಹೆಸರು", type:"ನೀವು ಏನು ಕಟ್ಟುತ್ತಿದ್ದೀರಿ?", types:["ಮನೆ","ಶಾಲೆ","ಆಸ್ಪತ್ರೆ","ಕಚೇರಿ","ದೇವಸ್ಥಾನ"],
+    length:"ಉದ್ದ (ಮೀಟರ್)", width:"ಅಗಲ (ಮೀಟರ್)", save:"ಯೋಜನೆ ಉಳಿಸಿ", back:"ಹಿಂದೆ",
+    area:"ವಿಸ್ತೀರ್ಣ", perimeter:"ಸುತ್ತಳತೆ", diagonal:"ಕರ್ಣ (ಮೂಲೆಗಳ ಲಂಬಕೋನ ಪರೀಕ್ಷಿಸಲು)", golden:"ಈ ಉದ್ದಕ್ಕೆ ಸುವರ್ಣ ಅನುಪಾತದ ಅಗಲ",
+    outline:"ಇದು ನಿವೇಶನದ ರೂಪರೇಖೆ ಮಾತ್ರ, ನಿರ್ಮಾಣ ನಕ್ಷೆಯಲ್ಲ. ಎಲ್ಲ ವಿನ್ಯಾಸಗಳನ್ನು ಎಂಜಿನಿಯರ್ ಪರಿಶೀಲಿಸಬೇಕು.", remove:"ಅಳಿಸಿ", sure:"ಈ ಯೋಜನೆಯನ್ನು ಅಳಿಸಬೇಕೆ?" }
+};
+
+Object.assign(TEXT.en, { other:"Other", typeRole:"Type your role", edit:"Edit profile", suggest:"Suggested size filled in. You can change it.",
+  eSide:"Each side must be at least {x} m for this building.", eArea:"Area must be at least {x} m² for this building. Yours is {y} m².", eMax:"Each side must be 1000 m or less.",
+  limits:"These limits are basic planning checks, not legal building rules.", layout:"Starter layout", concept:"Concept zoning only: no walls, doors, stairs or corridors. Not for construction.",
+  materials:"Materials", add:"Add", yours:"Your list", more:"All other materials", custom:"Add your own material", open:"Open layout and materials" });
+Object.assign(TEXT.hi, { other:"अन्य", typeRole:"अपनी भूमिका लिखें", edit:"विवरण बदलें", suggest:"सुझाया गया आकार भरा गया है। आप बदल सकते हैं।",
+  eSide:"इस इमारत की हर भुजा कम से कम {x} मीटर होनी चाहिए।", eArea:"इस इमारत का क्षेत्रफल कम से कम {x} m² होना चाहिए। आपका {y} m² है।", eMax:"हर भुजा 1000 मीटर या उससे कम हो।",
+  limits:"ये सीमाएँ योजना की सामान्य जाँच हैं, कानूनी भवन नियम नहीं।", layout:"प्रारंभिक लेआउट", concept:"केवल स्थान-विभाजन: दीवार, दरवाज़े, सीढ़ी या गलियारे नहीं। निर्माण के लिए नहीं।",
+  materials:"सामग्री", add:"जोड़ें", yours:"आपकी सूची", more:"अन्य सभी सामग्री", custom:"अपनी सामग्री जोड़ें", open:"लेआउट और सामग्री खोलें" });
+Object.assign(TEXT.kn, { other:"ಇತರೆ", typeRole:"ನಿಮ್ಮ ಪಾತ್ರವನ್ನು ಬರೆಯಿರಿ", edit:"ವಿವರ ಬದಲಿಸಿ", suggest:"ಸೂಚಿಸಿದ ಅಳತೆ ತುಂಬಲಾಗಿದೆ. ನೀವು ಬದಲಿಸಬಹುದು.",
+  eSide:"ಈ ಕಟ್ಟಡದ ಪ್ರತಿ ಬದಿ ಕನಿಷ್ಠ {x} ಮೀ ಇರಬೇಕು.", eArea:"ಈ ಕಟ್ಟಡದ ವಿಸ್ತೀರ್ಣ ಕನಿಷ್ಠ {x} m² ಇರಬೇಕು. ನಿಮ್ಮದು {y} m².", eMax:"ಪ್ರತಿ ಬದಿ 1000 ಮೀ ಅಥವಾ ಕಡಿಮೆ ಇರಬೇಕು.",
+  limits:"ಇವು ಯೋಜನೆಯ ಮೂಲ ಪರಿಶೀಲನೆಗಳು, ಕಾನೂನು ಕಟ್ಟಡ ನಿಯಮಗಳಲ್ಲ.", layout:"ಆರಂಭಿಕ ವಿನ್ಯಾಸ", concept:"ಸ್ಥಳ ಹಂಚಿಕೆ ಮಾತ್ರ: ಗೋಡೆ, ಬಾಗಿಲು, ಮೆಟ್ಟಿಲು, ಹಜಾರ ಇಲ್ಲ. ನಿರ್ಮಾಣಕ್ಕಲ್ಲ.",
+  materials:"ಸಾಮಗ್ರಿಗಳು", add:"ಸೇರಿಸಿ", yours:"ನಿಮ್ಮ ಪಟ್ಟಿ", more:"ಇತರೆ ಎಲ್ಲ ಸಾಮಗ್ರಿಗಳು", custom:"ನಿಮ್ಮ ಸಾಮಗ್ರಿ ಸೇರಿಸಿ", open:"ವಿನ್ಯಾಸ ಮತ್ತು ಸಾಮಗ್ರಿ ತೆರೆಯಿರಿ" });
+
+// Order: House, School, Hospital, Office, Temple
+// Suggested length and width, minimum side, minimum area. Change these numbers if your standards differ.
+const SIZES = [[12,9,3,30],[40,25,8,200],[40,30,10,300],[20,12,4,50],[9,6,2,9]];
+const ROOMS = [
+  { Living:4, "Bedroom 1":3, "Bedroom 2":3, Kitchen:2, Toilets:1 },
+  { "Classroom 1":3, "Classroom 2":3, "Classroom 3":3, Library:2, "Staff room":2, Toilets:1 },
+  { Wards:5, Reception:2, "Consulting rooms":3, "Operation theatre":2, Pharmacy:1, Toilets:1 },
+  { Workspace:6, "Meeting room":2, Reception:1.5, Pantry:1, Toilets:1 },
+  { Mandapa:4, Garbhagriha:2, Antarala:1, "Entrance porch":1 } ];
+const BASIC = ["Cement","Sand","Coarse aggregate","Steel reinforcement bars","Water","Bricks","Doors","Windows","Electrical wiring","Plumbing pipes","Paint","Floor tiles","Waterproofing"];
+const DEFAULTS = [BASIC, BASIC, BASIC, BASIC, ["Stone blocks","Lime mortar","Sand","Water","Doors","Electrical wiring","Waterproofing"]];
+const ALL = [...new Set([...BASIC, "Stone blocks","Lime mortar","Concrete blocks","AAC blocks","Ready-mix concrete","Structural steel","Binding wire","Formwork","Scaffolding","Timber","Plywood","Glass","Aluminium sections","Roofing sheets","Roof tiles","Granite","Marble","Gypsum plaster","Wall putty","Primer","Adhesives","Sealants","Insulation","Sanitary fittings","Water tank","Switches and sockets","Light fittings","Fire safety equipment","Medical gas pipes","Lift","Solar panels"])];
+
+Object.assign(TEXT.en, { myProfile:"Your profile", count:"Projects", allMat:"All materials", suggested:"Suggested", confirm:"Confirm materials", final:"Your confirmed materials", qty:"Quantity", item:"Material", unit:"Unit", none:"Choose at least one material first.", howQty:"Press + or type a quantity. These are your own figures, not estimates by the website.", changed:"You changed the list. Confirm again." });
+Object.assign(TEXT.hi, { myProfile:"आपकी प्रोफ़ाइल", count:"परियोजनाएँ", allMat:"सभी सामग्री", suggested:"सुझाई गई", confirm:"सामग्री की पुष्टि करें", final:"आपकी पुष्टि की गई सामग्री", qty:"मात्रा", item:"सामग्री", unit:"इकाई", none:"पहले कम से कम एक सामग्री चुनें।", howQty:"+ दबाएँ या मात्रा लिखें। ये आपके आँकड़े हैं, वेबसाइट का अनुमान नहीं।", changed:"आपने सूची बदली है। दोबारा पुष्टि करें।" });
+Object.assign(TEXT.kn, { myProfile:"ನಿಮ್ಮ ಪ್ರೊಫೈಲ್", count:"ಯೋಜನೆಗಳು", allMat:"ಎಲ್ಲ ಸಾಮಗ್ರಿಗಳು", suggested:"ಸೂಚಿತ", confirm:"ಸಾಮಗ್ರಿಗಳನ್ನು ದೃಢೀಕರಿಸಿ", final:"ನೀವು ದೃಢೀಕರಿಸಿದ ಸಾಮಗ್ರಿಗಳು", qty:"ಪ್ರಮಾಣ", item:"ಸಾಮಗ್ರಿ", unit:"ಘಟಕ", none:"ಮೊದಲು ಕನಿಷ್ಠ ಒಂದು ಸಾಮಗ್ರಿ ಆರಿಸಿ.", howQty:"+ ಒತ್ತಿ ಅಥವಾ ಪ್ರಮಾಣ ಬರೆಯಿರಿ. ಇವು ನಿಮ್ಮ ಅಂಕಿಗಳು, ವೆಬ್‌ಸೈಟ್‌ನ ಅಂದಾಜಲ್ಲ.", changed:"ನೀವು ಪಟ್ಟಿ ಬದಲಿಸಿದ್ದೀರಿ. ಮತ್ತೆ ದೃಢೀಕರಿಸಿ." });
+
+Object.assign(TEXT.en, { history:"Your history", local:"Saved only in this browser on this device. Clearing browser data deletes it.", evProfile:"Profile saved", evProject:"Project created", evDelete:"Project deleted", evQty:"Quantity changed", evConfirm:"Materials confirmed" });
+Object.assign(TEXT.hi, { history:"आपका इतिहास", local:"केवल इस डिवाइस के इसी ब्राउज़र में सहेजा गया है। ब्राउज़र डेटा मिटाने पर यह हट जाएगा।", evProfile:"प्रोफ़ाइल सहेजी गई", evProject:"परियोजना बनाई गई", evDelete:"परियोजना हटाई गई", evQty:"मात्रा बदली", evConfirm:"सामग्री की पुष्टि हुई" });
+Object.assign(TEXT.kn, { history:"ನಿಮ್ಮ ಇತಿಹಾಸ", local:"ಈ ಸಾಧನದ ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಮಾತ್ರ ಉಳಿಸಲಾಗಿದೆ. ಬ್ರೌಸರ್ ಡೇಟಾ ಅಳಿಸಿದರೆ ಇದು ಹೋಗುತ್ತದೆ.", evProfile:"ಪ್ರೊಫೈಲ್ ಉಳಿಸಲಾಗಿದೆ", evProject:"ಯೋಜನೆ ರಚಿಸಲಾಗಿದೆ", evDelete:"ಯೋಜನೆ ಅಳಿಸಲಾಗಿದೆ", evQty:"ಪ್ರಮಾಣ ಬದಲಾಗಿದೆ", evConfirm:"ಸಾಮಗ್ರಿ ದೃಢೀಕರಿಸಲಾಗಿದೆ" });
+
+const EXTRA = ["M-sand","Fly ash bricks","Solid blocks","Hollow blocks","Interlocking blocks","Laterite stone","Soling stone","Gravel","Filling soil","Fly ash","Lime","Admixtures","Curing compound","Anti-termite chemical","Damp-proof membrane","Bitumen","Cover blocks","Welding rods","Nails and screws","Bolts and anchors","Steel pipes","Door and window frames","Grills","Railings","Door hardware","uPVC sections","False ceiling boards","Wooden flooring","Vinyl flooring","Kota stone","Wall tiles","Tile grout","Texture paint","Wood polish","Conduit pipes","Distribution boards","Circuit breakers","Earthing materials","Fans","Drainage pipes","Manhole covers","Water pumps","Septic tank","Rainwater harvesting system","Air conditioning and ventilation","CCTV and network cables","Lightning arrester","Paver blocks","Safety gear"];
+const unitFor = m => ({ "Cement":"bags", "Wall putty":"bags", "Lime":"bags", "Sand":"m³", "M-sand":"m³", "Coarse aggregate":"m³", "Ready-mix concrete":"m³", "Gravel":"m³", "Filling soil":"m³",
+  "Steel reinforcement bars":"kg", "Structural steel":"kg", "Binding wire":"kg", "Water":"litres", "Paint":"litres", "Primer":"litres", "Bricks":"nos", "Fly ash bricks":"nos",
+  "Floor tiles":"m²", "Wall tiles":"m²", "Granite":"m²", "Marble":"m²", "Glass":"m²", "Electrical wiring":"m", "Plumbing pipes":"m", "Drainage pipes":"m" })[m] || "units";
+
+let data = { lang:null, profile:null, projects:[] };
+try { data = JSON.parse(localStorage.getItem("sthapatya")) || data; } catch (e) {}
+const save = () => { try { localStorage.setItem("sthapatya", JSON.stringify(data)); } catch (e) {} };
+// Keeps the latest 500 actions so the person can review them
+function log(key, detail) {
+  data.history = [{ when:Date.now(), key, detail }, ...(data.history || [])].slice(0, 500); save();
+}
+const screen = document.getElementById("screen");
+const t = () => TEXT[data.lang || "en"];
+// Makes typed text safe to show on the page
+const safe = s => String(s).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+const options = (list, sel) => list.map((x, i) => `<option value="${i}"${i === sel ? " selected" : ""}>${x}</option>`).join("");
+const on = (id, fn) => document.getElementById(id).onclick = fn;
+
+function chooseLanguage() {
+  screen.innerHTML = `<h2>Choose your language</h2>
+    <button data-l="en">English</button><button data-l="hi">हिन्दी</button><button data-l="kn">ಕನ್ನಡ</button>`;
+  screen.querySelectorAll("button").forEach(b => b.onclick = () => {
+    data.lang = b.dataset.l; document.documentElement.lang = data.lang; save();
+    data.profile ? dashboard() : welcome();
+  });
+}
+
+function welcome() {
+  screen.innerHTML = `<h1>${t().hero}</h1><p>${t().intro}</p>
+    <button id="go">${t().start}</button><p class="note">${t().soon}</p>`;
+  on("go", profile);
+}
+
+function profile() {
+  const old = data.profile || {}, otherIndex = t().roles.length;
+  screen.innerHTML = `<h2>${t().profile}</h2><form id="f">
+    <label for="pName">${t().name}</label><input id="pName" required pattern=".*\\S.*" value="${safe(old.name || "")}">
+    <label for="pCo">${t().company}</label><input id="pCo" value="${safe(old.company || "")}">
+    <label for="pRole">${t().role}</label><select id="pRole">${options([...t().roles, t().other], old.role)}</select>
+    <div id="box"><label for="pOther">${t().typeRole}</label><input id="pOther" pattern=".*\\S.*" value="${safe(old.roleText || "")}"></div>
+    <button>${t().next}</button></form>`;
+  const el = id => document.getElementById(id);
+  const toggle = () => { const o = +el("pRole").value === otherIndex; el("box").hidden = !o; el("pOther").required = o; el("pOther").disabled = !o; };
+  el("pRole").onchange = toggle; toggle();
+  el("f").onsubmit = e => {
+    e.preventDefault();
+    data.profile = { name:el("pName").value.trim(), company:el("pCo").value.trim(), role:+el("pRole").value, roleText:el("pOther").value.trim() }; showAvatar();
+    log("evProfile", [data.profile.name, t().roles[data.profile.role] || data.profile.roleText, data.profile.company].filter(Boolean).join(", "));
+    screen.innerHTML = `<h2>${t().thanks}, ${safe(data.profile.name)}!</h2><button id="go">${t().next}</button>`;
+    on("go", () => dashboard());
+  };
+}
+
+function sizeError(type, l, w) {
+  const [, , side, area] = SIZES[type];
+  if (l > 1000 || w > 1000) return t().eMax;
+  if (!(l >= side && w >= side)) return t().eSide.replace("{x}", side);
+  if (l * w < area) return t().eArea.replace("{x}", area).replace("{y}", (l * w).toFixed(2));
+  return "";
+}
+
+// Splits the rectangle into rooms in proportion to their share of the area
+function split(rooms, x, y, w, h) {
+  if (rooms.length === 1) return [{ name:rooms[0][0], x, y, w, h }];
+  const total = rooms.reduce((a, r) => a + r[1], 0);
+  let k = 1, part = rooms[0][1];
+  while (k < rooms.length - 1 && part + rooms[k][1] / 2 < total / 2) part += rooms[k++][1];
+  const f = part / total, first = rooms.slice(0, k), rest = rooms.slice(k);
+  return w >= h
+    ? [...split(first, x, y, w * f, h), ...split(rest, x + w * f, y, w * (1 - f), h)]
+    : [...split(first, x, y, w, h * f), ...split(rest, x, y + h * f, w, h * (1 - f))];
+}
+
+function project(i) {
+  const p = data.projects[i];
+  p.qty = p.qty || {}; p.own = p.own || [];
+  const suggested = DEFAULTS[p.type];
+  const list = [...new Set([...suggested, ...ALL, ...EXTRA, ...p.own])];
+  const rooms = split(Object.entries(ROOMS[p.type]), 0, 0, p.length, p.width);
+  const line = Math.max(p.length, p.width) / 250;
+  const plan = rooms.map((r, n) => `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="#dfe6f1" stroke="#14284b" stroke-width="${line}"/>
+    <text x="${r.x + r.w / 2}" y="${r.y + r.h / 2}" font-size="${Math.min(r.w / 5, r.h / 3)}" text-anchor="middle" dominant-baseline="middle">${n + 1}</text>`).join("");
+  const key = rooms.map((r, n) => `<li>${r.name}: ${r.w.toFixed(2)} × ${r.h.toFixed(2)} m (${(r.w * r.h).toFixed(2)} m²)</li>`).join("");
+  const rows = list.map((m, n) => `<div class="row"><span>${safe(m)}${suggested.includes(m) ? ` <small class="tag">${t().suggested}</small>` : ""}</span>
+    <button type="button" data-n="${n}" data-d="-1" aria-label="minus ${safe(m)}">−</button>
+    <input type="number" min="0" step="any" inputmode="decimal" data-q="${n}" value="${p.qty[m] || 0}" aria-label="${t().qty} ${safe(m)}">
+    <button type="button" data-n="${n}" data-d="1" aria-label="plus ${safe(m)}">+</button><span class="unit" style="flex:none">${unitFor(m)}</span></div>`).join("");
+  screen.innerHTML = `<h2>${safe(p.name)}</h2>
+    <h2>${t().layout}</h2><svg viewBox="${-line} ${-line} ${p.length + 2 * line} ${p.width + 2 * line}">${plan}</svg>
+    <ol>${key}</ol><p class="note">${t().concept}</p>
+    <h2>${t().allMat}</h2><p class="note">${t().howQty}</p>${rows}
+    <form id="f"><label for="own">${t().custom}</label><input id="own" required pattern=".*\\S.*"><button>${t().add}</button></form>
+    <button type="button" id="ok">${t().confirm}</button><button type="button" class="alt" id="back">${t().back}</button>
+    <div id="final" aria-live="polite"></div>`;
+  const box = n => screen.querySelector(`[data-q="${n}"]`);
+  const showFinal = () => {
+    const c = p.confirmed || [];
+    document.getElementById("final").innerHTML = c.length ? `<h2>${t().final}</h2><table><tr><th>${t().item}</th><th>${t().qty}</th><th>${t().unit}</th></tr>
+      ${c.map(([m, q]) => `<tr><td>${safe(m)}</td><td>${q}</td><td>${unitFor(m)}</td></tr>`).join("")}</table>` : "";
+  };
+  const set = (n, q) => {
+    q = Math.max(0, Math.round((+q || 0) * 100) / 100);
+    if (q) p.qty[list[n]] = q; else delete p.qty[list[n]];
+    if (p.confirmed) { delete p.confirmed; document.getElementById("final").innerHTML = `<p class="error">${t().changed}</p>`; }
+    save(); return q;
+  };
+  const note = n => log("evQty", `${p.name}: ${list[n]} = ${p.qty[list[n]] || 0} ${unitFor(list[n])}`);
+  screen.querySelectorAll("[data-d]").forEach(b => b.onclick = () => {
+    const n = +b.dataset.n, before = p.qty[list[n]] || 0; box(n).value = set(n, +box(n).value + +b.dataset.d);
+    if (+box(n).value !== before) note(n);
+  });
+  screen.querySelectorAll("[data-q]").forEach(el => { el.oninput = () => set(+el.dataset.q, el.value); el.onchange = () => { el.value = p.qty[list[+el.dataset.q]] || 0; note(+el.dataset.q); }; });
+  document.getElementById("f").onsubmit = e => {
+    e.preventDefault();
+    const m = document.getElementById("own").value.trim();
+    if (!list.some(x => x.toLowerCase() === m.toLowerCase())) { p.own.push(m); p.qty[m] = 1; delete p.confirmed; log("evQty", `${p.name}: ${m} = 1`); const y = scrollY; project(i); scrollTo(0, y); }
+  };
+  on("ok", () => {
+    p.confirmed = list.filter(m => p.qty[m] > 0).map(m => [m, p.qty[m]]); save();
+    if (p.confirmed.length) log("evConfirm", `${p.name}: ${p.confirmed.map(([m, q]) => `${m} ${q} ${unitFor(m)}`).join(", ")}`);
+    if (p.confirmed.length) showFinal(); else document.getElementById("final").innerHTML = `<p class="error">${t().none}</p>`;
+    document.getElementById("final").scrollIntoView();
+  });
+  showFinal();
+  on("back", () => dashboard());
+}
+
+// The round profile icon in the header shows the person's first letter
+function showAvatar() {
+  const a = document.getElementById("avatar");
+  a.hidden = !data.profile;
+  if (data.profile) a.textContent = Array.from(data.profile.name)[0].toUpperCase();
+}
+
+function viewProfile() {
+  const me = data.profile;
+  screen.innerHTML = `<h2>${t().myProfile}</h2><p><b>${safe(me.name)}</b></p>
+    <p>${t().role}: ${safe(t().roles[me.role] || me.roleText)}</p>
+    ${me.company ? `<p>${safe(me.company)}</p>` : ""}<p>${t().count}: ${data.projects.length}</p>
+    <button id="edit">${t().edit}</button><button class="alt" id="back">${t().back}</button>
+    <h2>${t().dash}</h2>${data.projects.map((p, i) => `<div class="row"><span>${safe(p.name)} (${t().types[p.type]}, ${p.length} × ${p.width} m)</span><button type="button" data-open="${i}" aria-label="${t().open}">→</button></div>`).join("") || `<p>${t().empty}</p>`}
+    <h2>${t().history}</h2><p class="note">${t().local}</p>
+    <ul>${(data.history || []).map(h => `<li><b>${t()[h.key]}</b>: ${safe(h.detail)}<br><span class="note">${new Date(h.when).toLocaleString()}</span></li>`).join("")}</ul>`;
+  on("edit", profile); on("back", () => dashboard());
+  screen.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { project(+b.dataset.open); scrollTo(0, 0); });
+}
+
+function drawing(l, w) {
+  const pad = Math.max(l, w) * 0.15, size = Math.max(l, w) * 0.06;
+  return `<svg viewBox="${-pad} ${-pad} ${l + 2 * pad} ${w + 2 * pad}">
+    <rect width="${l}" height="${w}" fill="#dfe6f1" stroke="#14284b" stroke-width="${size / 5}"/>
+    <text x="${l / 2}" y="${-size / 2}" font-size="${size}" text-anchor="middle">${l} m</text>
+    <text transform="translate(${-size / 2} ${w / 2}) rotate(-90)" font-size="${size}" text-anchor="middle">${w} m</text></svg>`;
+}
+
+function dashboard() {
+  const list = data.projects.map((p, i) => `<div class="project">
+    <h2>${safe(p.name)}</h2><p>${t().types[p.type]}: ${p.length} m × ${p.width} m</p>
+    ${drawing(p.length, p.width)}
+    <p>${t().area}: <b>${(p.length * p.width).toFixed(2)} m²</b><br>
+    ${t().perimeter}: <b>${(2 * (p.length + p.width)).toFixed(2)} m</b><br>
+    ${t().diagonal}: <b>${Math.hypot(p.length, p.width).toFixed(2)} m</b><br>
+    ${t().golden}: <b>${(p.length / 1.618034).toFixed(2)} m</b></p>
+    <p class="note">${t().outline}</p>
+    <button data-open="${i}">${t().open}</button><button class="alt" data-i="${i}">${t().remove}</button></div>`).join("");
+  screen.innerHTML = `<h2>${t().dash}</h2>${list || `<p>${t().empty}</p>`}<button id="new">${t().create}</button><button class="alt" id="edit">${t().edit}</button>`;
+  on("edit", profile);
+  screen.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { project(+b.dataset.open); scrollTo(0, 0); });
+  on("new", newProject);
+  screen.querySelectorAll("[data-i]").forEach(b => b.onclick = () => {
+    if (confirm(t().sure)) { log("evDelete", data.projects[+b.dataset.i].name); data.projects.splice(+b.dataset.i, 1); save(); dashboard(); }
+  });
+}
+
+function newProject() {
+  screen.innerHTML = `<h2>${t().create}</h2><form id="f">
+    <label for="pn">${t().pname}</label><input id="pn" required pattern=".*\\S.*">
+    <label for="ty">${t().type}</label><select id="ty">${options(t().types)}</select>
+    <label for="le">${t().length}</label><input id="le" type="number" step="any" required>
+    <label for="wi">${t().width}</label><input id="wi" type="number" step="any" required>
+    <p class="note">${t().suggest} ${t().limits}</p><p class="error" id="err" role="alert"></p>
+    <button>${t().save}</button><button type="button" class="alt" id="back">${t().back}</button></form>`;
+  on("back", () => dashboard());
+  const el = id => document.getElementById(id), val = id => el(id).value;
+  const check = () => el("err").textContent = sizeError(+val("ty"), +val("le"), +val("wi"));
+  el("ty").onchange = () => { [el("le").value, el("wi").value] = SIZES[+val("ty")]; check(); };
+  el("ty").onchange();
+  el("le").oninput = el("wi").oninput = check;
+  el("f").onsubmit = e => {
+    e.preventDefault();
+    if (check()) return;
+    log("evProject", `${val("pn").trim()}: ${t().types[+val("ty")]}, ${val("le")} × ${val("wi")} m`);
+    data.projects.push({ name:val("pn").trim(), type:+val("ty"), length:+val("le"), width:+val("wi") });
+    save(); dashboard();
+  };
+}
+
+document.getElementById("langButton").onclick = chooseLanguage;
+document.getElementById("avatar").onclick = () => { viewProfile(); scrollTo(0, 0); };
+showAvatar();
+if (!data.lang) chooseLanguage();
+else { document.documentElement.lang = data.lang; data.profile ? dashboard() : welcome(); }
+</script>
+<script src="extra.js"></script>
+<script src="config.js"></script>
+<script src="cloud.js"></script>
+<script src="studio.js"></script>
 </body>
 </html>
