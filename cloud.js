@@ -48,14 +48,29 @@
     el("helpA").textContent = found ? found[1] : "I don't have an answer for that. I am a simple helper, not an AI.";
   };
 
-  /* ---------- Google sign-in and cloud saving ---------- */
+  /* ---------- Google sign-in, AI help and cloud saving ---------- */
   if (!window.FIREBASE_CONFIG) return;
-  const base = "https://www.gstatic.com/firebasejs/10.12.2/firebase-";
+  const base = "https://www.gstatic.com/firebasejs/13.4.0/firebase-";
   let A, F, auth, db;
   try {
     const [app, a, f] = await Promise.all(["app","auth","firestore"].map(n => import(base + n + ".js")));
     A = a; F = f;
     const fire = app.initializeApp(window.FIREBASE_CONFIG);
+    // AI help (Gemini through Firebase AI Logic), only when a reCAPTCHA key is set
+    if (window.RECAPTCHA_KEY) try {
+      const [check, ai] = await Promise.all(["app-check","ai"].map(n => import(base + n + ".js")));
+      check.initializeAppCheck(fire, { provider:new check.ReCaptchaEnterpriseProvider(window.RECAPTCHA_KEY), isTokenAutoRefreshEnabled:true });
+      const model = ai.getGenerativeModel(ai.getAI(fire, { backend:new ai.GoogleAIBackend() }), { model:window.AI_MODEL || "gemini-4-hydrogen",
+        systemInstruction:"You are the help assistant of Sthapatya, a free pre-construction planning website. Answer briefly and simply, in the user's language. Pages: Home (projects, Archive, Bin), project page (layout, materials with + and -, Confirm materials, 3D preview, Interior planner, 3D Studio), Sacred architecture, Rate and suggest, Google sign-in at the top. You may explain building and geometry basics. For structural safety, loads, quantities or legal rules, say a qualified engineer must verify. Never invent website features." });
+      el("helpForm").onsubmit = async e => {
+        e.preventDefault();
+        const button = el("helpForm").querySelector("button"), q = el("helpQ").value.slice(0, 600);
+        button.disabled = true; el("helpA").textContent = "Thinking...";
+        try { el("helpA").textContent = (await model.generateContent(q)).response.text() + "\n\nAI answers can be wrong."; el("helpA").style.whiteSpace = "pre-wrap"; }
+        catch (err) { console.error(err); el("helpA").textContent = "The AI could not answer: " + err.message; }
+        button.disabled = false;
+      };
+    } catch (e) { console.error(e); }
     auth = A.getAuth(fire); db = F.getFirestore(fire);
   } catch (e) { console.error(e); return; }
 
@@ -63,7 +78,7 @@
   document.querySelector("header").style.flexWrap = "wrap";
   let user = null, ready = false, sent = "";
 
-  const record = () => ({ email:user.email, name:user.displayName || "", profile:data.profile, projects:JSON.stringify(data.projects), history:(data.history || []).slice(0, 200), review:data.review || null });
+  const record = () => ({ email:user.email, name:user.displayName || "", profile:data.profile, projects:JSON.stringify(data.projects), history:(data.history || []).slice(0, 200), review:data.review || null, feedback:data.feedback || [] });
   async function upload() {
     if (!user || !ready) return;
     const now = JSON.stringify(record());
@@ -98,6 +113,7 @@
           data.profile = data.profile || old.profile;
           data.history = [...(data.history || []), ...(old.history || [])].slice(0, 500);
           data.review = data.review || old.review;
+          data.feedback = [...(data.feedback || []), ...(old.feedback || [])].slice(0, 50);
         }
         data.owner = u.uid; data.lang = data.lang || "en"; save();
       }
@@ -118,6 +134,7 @@
       const people = (await F.getDocs(F.collection(db, "users"))).docs.map(d => d.data());
       const ratings = people.filter(x => x.review).map(x => x.review.stars);
       screen.innerHTML = `<h2>Host dashboard</h2><p>Users: <b>${people.length}</b>. Average rating: <b>${ratings.length ? (ratings.reduce((a, b) => a + b, 0) / ratings.length).toFixed(1) : "none yet"}</b></p>` +
+        `<h3>All problems and suggestions</h3><ul>${people.flatMap(x => (x.feedback || []).map(f => ({ ...f, who:x.email }))).sort((a, b) => b.when - a.when).map(f => `<li><b>${safe(f.stars)}/5</b> ${safe(f.who)}, ${safe(new Date(f.when).toLocaleDateString())}<br>Problem: ${safe(f.text || "-")}<br>Suggestion: ${safe(f.suggestion || "-")}</li>`).join("") || "<li>None yet.</li>"}</ul><h3>Users</h3>` +
         people.map(x => `<details class="project"><summary>${safe((x.profile && x.profile.name) || x.name)} (${safe(x.email)})</summary>
           <p>Company: ${safe((x.profile && x.profile.company) || "-")}<br>Role: ${safe(x.profile ? x.profile.roleText || TEXT.en.roles[x.profile.role] || "-" : "-")}<br>
           Review: ${x.review ? safe(x.review.stars + "/5 " + (x.review.text || "")) : "-"}</p>
