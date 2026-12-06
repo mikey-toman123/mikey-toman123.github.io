@@ -39,15 +39,6 @@
   const useRooms = fn => i => { const p = data.projects[i]; ROOMS[p.type] = p.rooms || standard[p.type]; fn(i); };
   project = useRooms(project);
 
-  /* ---------- typed help (ready-made answers) ---------- */
-  el("helpBox").insertAdjacentHTML("beforeend", '<form id="helpForm"><label for="helpQ">Type your problem</label><input id="helpQ" required><button>Ask</button></form><p id="helpA" aria-live="polite"></p>');
-  const HELP = [["size|dimension|reject|metre","Each building type has a minimum side and area. Read the red message and increase that number."],["material|quantity","Open a project, use + and −, then press Confirm materials."],["3d|walk|inside","Open a project, press 3D preview, then Walk inside."],["furniture|interior|partition","Open a project and press Interior planner. Tap an item, then drag it."],["login|sign|google","Press Sign in with Google at the top. If nothing opens, allow pop-ups for this site."],["lost|delete|data|saved","Guest data stays in this browser. Sign in with Google to keep a copy online."],["room|layout|blueprint","Open a project, type the rooms you want and press Make layout."]];
-  el("helpForm").onsubmit = e => {
-    e.preventDefault();
-    const q = el("helpQ").value.toLowerCase(), found = HELP.find(([k]) => new RegExp(k).test(q));
-    el("helpA").textContent = found ? found[1] : "I don't have an answer for that. I am a simple helper, not an AI.";
-  };
-
   /* ---------- Google sign-in, AI help and cloud saving ---------- */
   if (!window.FIREBASE_CONFIG) return;
   const base = "https://www.gstatic.com/firebasejs/13.4.0/firebase-";
@@ -62,14 +53,7 @@
       check.initializeAppCheck(fire, { provider:new check.ReCaptchaEnterpriseProvider(window.RECAPTCHA_KEY), isTokenAutoRefreshEnabled:true });
       const model = ai.getGenerativeModel(ai.getAI(fire, { backend:new ai.GoogleAIBackend() }), { model:window.AI_MODEL || "gemini-4-hydrogen",
         systemInstruction:"You are the help assistant of Sthapatya, a free pre-construction planning website. Answer briefly and simply, in the user's language. Pages: Home (projects, Archive, Bin), project page (layout, materials with + and -, Confirm materials, 3D preview, Interior planner, 3D Studio), Sacred architecture, Rate and suggest, Google sign-in at the top. You may explain building and geometry basics. For structural safety, loads, quantities or legal rules, say a qualified engineer must verify. Never invent website features." });
-      el("helpForm").onsubmit = async e => {
-        e.preventDefault();
-        const button = el("helpForm").querySelector("button"), q = el("helpQ").value.slice(0, 600);
-        button.disabled = true; el("helpA").textContent = "Thinking...";
-        try { el("helpA").textContent = (await model.generateContent(q)).response.text() + "\n\nAI answers can be wrong."; el("helpA").style.whiteSpace = "pre-wrap"; }
-        catch (err) { console.error(err); el("helpA").textContent = "The AI could not answer: " + err.message; }
-        button.disabled = false;
-      };
+      window.askAI = async q => (await model.generateContent(q)).response.text();
     } catch (e) { console.error(e); }
     auth = A.getAuth(fire); db = F.getFirestore(fire);
   } catch (e) { console.error(e); return; }
@@ -91,7 +75,7 @@
   el("login").onclick = async () => {
     try {
       if (user) { await upload(); await A.signOut(auth); clearLocal(); location.reload(); return; }
-      if (!confirm("If you sign in, your name, email, profile, projects, activity and review are saved online, and the owner of this website can see them. Continue?")) return;
+      if (!confirm("If you sign in, your name, email, profile, projects, activity and review are saved online, and the owner of this website and their team can see them. Continue?")) return;
       await A.signInWithPopup(auth, new A.GoogleAuthProvider());
     } catch (e) { alert("Sign-in did not work: " + e.message); }
   };
@@ -100,7 +84,7 @@
     user = u; ready = false;
     el("login").textContent = u ? "Sign out" : "Sign in with Google";
     el("wipe").hidden = !u;
-    el("host").hidden = !(u && u.email === window.HOST_EMAIL);
+    if (window.onCloud) window.onCloud({ F, db, user:u });
     if (!u) return;
     try {
       if (data.owner !== u.uid) {
@@ -129,19 +113,4 @@
     catch (e) { alert("Could not delete: " + e.message); }
   };
 
-  el("host").onclick = async () => {
-    try {
-      const people = (await F.getDocs(F.collection(db, "users"))).docs.map(d => d.data());
-      const ratings = people.filter(x => x.review).map(x => x.review.stars);
-      screen.innerHTML = `<h2>Host dashboard</h2><p>Users: <b>${people.length}</b>. Average rating: <b>${ratings.length ? (ratings.reduce((a, b) => a + b, 0) / ratings.length).toFixed(1) : "none yet"}</b></p>` +
-        `<h3>All problems and suggestions</h3><ul>${people.flatMap(x => (x.feedback || []).map(f => ({ ...f, who:x.email }))).sort((a, b) => b.when - a.when).map(f => `<li><b>${safe(f.stars)}/5</b> ${safe(f.who)}, ${safe(new Date(f.when).toLocaleDateString())}<br>Problem: ${safe(f.text || "-")}<br>Suggestion: ${safe(f.suggestion || "-")}</li>`).join("") || "<li>None yet.</li>"}</ul><h3>Users</h3>` +
-        people.map(x => `<details class="project"><summary>${safe((x.profile && x.profile.name) || x.name)} (${safe(x.email)})</summary>
-          <p>Company: ${safe((x.profile && x.profile.company) || "-")}<br>Role: ${safe(x.profile ? x.profile.roleText || TEXT.en.roles[x.profile.role] || "-" : "-")}<br>
-          Review: ${x.review ? safe(x.review.stars + "/5 " + (x.review.text || "")) : "-"}</p>
-          <b>Projects</b><ul>${JSON.parse(x.projects || "[]").map(p => `<li>${safe(p.name)}: ${safe(TEXT.en.types[p.type])}, ${safe(p.length)} × ${safe(p.width)} m</li>`).join("")}</ul>
-          <b>Activity</b><ul>${(x.history || []).map(h => `<li>${safe(new Date(h.when).toLocaleString())}: ${safe(TEXT.en[h.key] || h.key)}, ${safe(h.detail)}</li>`).join("")}</ul></details>`).join("") +
-        '<button type="button" class="alt" id="hBack">Back</button>';
-      el("hBack").onclick = () => dashboard();
-    } catch (e) { alert("Host dashboard is blocked: " + e.message); }
-  };
 })();
