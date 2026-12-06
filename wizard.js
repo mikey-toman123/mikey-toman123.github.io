@@ -1,4 +1,21 @@
 // Guided steps: one task on each screen, with Back and Next. Also the cleaner look.
+// Rough minimum quantities per square metre of floor (lower end of common Indian thumb rules, one floor).
+// Change these numbers if your engineer gives different ones.
+const PER_M2 = { "Cement":4.3, "Steel reinforcement bars":32, "Sand":0.24, "Coarse aggregate":0.3, "Bricks":54, "Paint":1.6, "Floor tiles":1 };
+// other materials that can be used instead, and how much one unit of each counts for
+const INSTEAD = { "Sand":{ "M-sand":1 }, "Bricks":{ "Fly ash bricks":1, "AAC blocks":4.2, "Concrete blocks":4.2, "Solid blocks":4.2, "Hollow blocks":4.2 },
+  "Floor tiles":{ "Granite":1, "Marble":1, "Kota stone":1, "Wooden flooring":1, "Vinyl flooring":1 } };
+function shortages(p) {
+  const area = p.length * p.width, temple = p.type === 4, short = [];
+  for (const m of DEFAULTS[p.type]) {
+    const have = (p.qty[m] || 0) + Object.entries(INSTEAD[m] || {}).reduce((sum, [other, f]) => sum + (p.qty[other] || 0) * f, 0);
+    // materials without a thumb rule (and temples) only need to be present
+    const need = !temple && PER_M2[m] ? Math.ceil(PER_M2[m] * area) : 0;
+    if (need ? have < need : !have) short.push({ m, need, have:Math.round(have * 100) / 100 });
+  }
+  return short;
+}
+
 (() => {
   const css = document.createElement("style");
   css.textContent = `
@@ -64,7 +81,21 @@
     $("prev").onclick = () => step ? go(step - 1) : show(dashboard);
     $("next").onclick = () => {
       if (step === 5) return show(dashboard);
-      if (step === 1) { $("ok").click(); if (!p.confirmed.length) { $("final").hidden = false; return; } }
+      if (step === 1) {
+        const short = shortages(p);
+        if (short.length) {
+          delete p.confirmed; save();
+          $("final").hidden = false;
+          $("final").innerHTML = `<div role="alert" style="border:2px solid #a11212;border-radius:8px;padding:12px;margin-top:14px">
+            <p class="error">Not enough materials for ${(p.length * p.width).toFixed(2)} m². Please add:</p>
+            <table><tr><th>${t().item}</th><th>Needed</th><th>You have</th><th>Short by</th></tr>${short.map(x => `<tr><td>${safe(x.m)}</td>
+            <td>${x.need ? x.need + " " + unitFor(x.m) : "add it"}</td><td>${x.have}</td><td><b>${x.need ? Math.ceil(x.need - x.have) + " " + unitFor(x.m) : "missing"}</b></td></tr>`).join("")}</table>
+            <p class="note">Rough planning minimums for one floor, not an exact estimate. An engineer must confirm the real quantities.</p></div>`;
+          $("final").scrollIntoView();
+          return;
+        }
+        $("ok").click();
+      }
       go(step + 1);
     };
   }
