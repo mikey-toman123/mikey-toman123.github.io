@@ -21,7 +21,7 @@ dashboard = function (view = "") {
   const count = s => data.projects.filter(p => (p.state || "") === s).length;
   const cards = data.projects.map((p, i) => {
     if ((p.state || "") !== view) return "";
-    const act = view === "" ? `<button type="button" data-do="open" data-i="${i}">✏️ Edit project</button><button type="button" class="alt" data-do="archive" data-i="${i}">📦 Archive</button>`
+    const act = view === "" ? `<button type="button" data-do="open" data-i="${i}">✏️ Continue / edit</button><button type="button" class="alt" data-do="archive" data-i="${i}">📦 Archive</button>`
       : `<button type="button" data-do="restore" data-i="${i}">↩ Restore</button>${view === "bin" ? `<button type="button" class="alt" data-do="forever" data-i="${i}">Delete forever</button>` : ""}`;
     return `<div class="project"><div class="row" style="border:0"><span><b style="font-size:20px">${safe(p.name)}</b></span>
       ${view === "bin" ? "" : `<button type="button" data-do="bin" data-i="${i}" aria-label="Move ${safe(p.name)} to bin" title="Move to bin">🗑️</button>`}</div>
@@ -52,15 +52,6 @@ const oldViewProfile = viewProfile;
 viewProfile = function () {
   oldViewProfile();
   screen.querySelectorAll("[data-open]").forEach(b => { if (data.projects[+b.dataset.open].state) b.closest(".row").remove(); });
-};
-const projectPage = project;
-project = function (i) {
-  projectPage(i);
-  const ok = $("ok"), confirmList = ok.onclick;
-  ok.onclick = () => {
-    confirmList();
-    if (data.projects[i].confirmed.length) { notice = "Materials saved to your project."; show(dashboard); }
-  };
 };
 document.querySelector(".brand").style.cursor = "pointer";
 document.querySelector(".brand").onclick = () => { if (data.profile) show(dashboard); };
