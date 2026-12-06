@@ -48,9 +48,9 @@ function shortages(p) {
       const all = [...screen.children], start = all.findIndex(x => x.tagName === "H2" && x.textContent === t().allMat);
       all.forEach((x, k) => { if (k && (step === 0 ? k >= start : k < start)) x.hidden = true; });
       buttons.hidden = true; $("back").hidden = true; $("ok").hidden = true;
-      if (step === 1) tidyMaterials(p);
+      if (step === 1) { showMinimums(p); tidyMaterials(p); }
     } else if (step === 2) {
-      screen.innerHTML = `<h2>${safe(p.name)}</h2><h2>${t().final}</h2>
+      screen.innerHTML = `<h2>${safe(p.name)}</h2><h2>${t().final}</h2>${p.belowMin ? '<p class="error">⚠️ This list is below the rough minimum quantities.</p>' : ""}
         <table><tr><th>${t().item}</th><th>${t().qty}</th><th>${t().unit}</th></tr>${(p.confirmed || []).map(([m, q]) => `<tr><td>${safe(m)}</td><td>${q}</td><td>${unitFor(m)}</td></tr>`).join("")}</table>
         ${p.confirmed && p.confirmed.length ? '<button type="button" class="alt" id="dl">Download list</button>' : `<p class="error">${t().none}</p>`}`;
       if ($("dl")) $("dl").onclick = () => {
@@ -90,14 +90,44 @@ function shortages(p) {
             <p class="error">Not enough materials for ${(p.length * p.width).toFixed(2)} m². Please add:</p>
             <table><tr><th>${t().item}</th><th>Needed</th><th>You have</th><th>Short by</th></tr>${short.map(x => `<tr><td>${safe(x.m)}</td>
             <td>${x.need ? x.need + " " + unitFor(x.m) : "add it"}</td><td>${x.have}</td><td><b>${x.need ? Math.ceil(x.need - x.have) + " " + unitFor(x.m) : "missing"}</b></td></tr>`).join("")}</table>
-            <p class="note">Rough planning minimums for one floor, not an exact estimate. An engineer must confirm the real quantities.</p></div>`;
+            <p class="note">Rough planning minimums for one floor, not an exact estimate. An engineer must confirm the real quantities.</p>
+            <button type="button" id="anyway">⚠️ Continue with these materials</button><p class="error" id="anywayMsg"></p></div>`;
+          $("anyway").onclick = () => {
+            const chosen = Object.entries(p.qty).filter(([, q]) => q > 0);
+            if (!chosen.length) return $("anywayMsg").textContent = t().none;
+            p.confirmed = chosen; p.belowMin = true;
+            log("evConfirm", `${p.name} (below minimum): ${chosen.map(([m, q]) => `${m} ${q} ${unitFor(m)}`).join(", ")}`);
+            go(2);
+          };
           $("final").scrollIntoView();
           return;
         }
+        p.belowMin = false;
         $("ok").click();
       }
       go(step + 1);
     };
+  }
+
+  function showMinimums(p) {
+    const rows = {};
+    screen.querySelectorAll(".row").forEach(r => {
+      const input = r.querySelector("input"), m = input && input.getAttribute("aria-label").replace(t().qty + " ", "");
+      if (!m || !DEFAULTS[p.type].includes(m)) return;
+      const need = p.type !== 4 && PER_M2[m] ? Math.ceil(PER_M2[m] * p.length * p.width) : 0;
+      r.querySelector("span").insertAdjacentHTML("beforeend", `<br><small>Minimum: ${need ? need + " " + unitFor(m) : "add at least some"}</small> <small class="error"></small>`);
+      rows[m] = r.querySelector(".error");
+    });
+    const refresh = () => {
+      const short = shortages(p);
+      for (const m in rows) {
+        const s = short.find(x => x.m === m);
+        rows[m].textContent = s ? (s.need ? `⚠ Short by ${Math.ceil(s.need - s.have)}` : "⚠ Missing") : "✓";
+        rows[m].style.color = s ? "" : "#2e7d32";
+      }
+    };
+    screen.querySelectorAll(".row input, .row button").forEach(x => { x.addEventListener("input", refresh); x.addEventListener("change", refresh); x.addEventListener("click", refresh); });
+    refresh();
   }
 
   // suggested materials first, everything else folded away, with a search box
