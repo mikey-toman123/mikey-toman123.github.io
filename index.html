@@ -1673,32 +1673,38 @@ const stdOf = p => Object.assign(stdBase(p.type), p.std || {});
     [askLabel, ...old, note].forEach(n => n && details.appendChild(n));
     h2.insertAdjacentElement("afterend", details);
     const box = document.createElement("div");
-    box.innerHTML = `<label for="bpPre"><b>What kind of ${safe(String(TEXT.en.types[p.type] || "building").toLowerCase())}?</b> Choose a layout, and the rooms are made for you</label>
+    box.innerHTML = `<label for="bpPre"><b>Step 1: What kind of ${safe(String(TEXT.en.types[p.type] || "building").toLowerCase())}?</b> Pick from the list, then change the number of any room with − and +, or add your own room</label>
       <select id="bpPre"><option value="">Standard layout for this building</option>${list.map((x, k) => `<option value="${k}"${p.preset === x[0] ? " selected" : ""}>${safe(x[0])}</option>`).join("")}<option value="other"${p.preset === "other" ? " selected" : ""}>Other: I will choose the rooms and how many</option></select>
       <div id="bpCust" hidden></div><label for="bpFl">Number of floors</label><input id="bpFl" type="number" min="1" max="10" step="1" value="${p.floors || 1}" style="width:100px"><p class="note" id="bpPreNote"></p><p class="error" id="bpPreMsg" role="alert"></p>
       <button type="button" id="bpPreGo">Make this layout</button>`;
     h2.insertAdjacentElement("afterend", box);
     const custom = p.customRooms || {};   // {room name: [count, area]}
+    Object.entries(custom).forEach(([n, c]) => { if (!pool.some(x => x[0] === n)) pool.push([n, c[1]]); });
     const drawCustom = () => {
       el("bpCust").innerHTML = pool.map(([name, area]) => { const c = custom[name] || [0, area];
         return `<div class="brow" data-room="${safe(name)}"><span><b>${safe(name)}</b></span><button type="button" data-d="-1" aria-label="Fewer ${safe(name)}">−</button><input type="number" min="0" max="30" value="${c[0]}" aria-label="Number of ${safe(name)}"><button type="button" data-d="1" aria-label="More ${safe(name)}">+</button><input type="number" min="1" step="any" value="${c[1]}" class="ra" aria-label="Area of one ${safe(name)} in square metres" title="Area of one room, in m²"> <small>m² each</small></div>`; }).join("")
         + `<div class="brow"><input id="bpOwnName" placeholder="Another room (name)" style="width:auto;flex:1"><input id="bpOwnArea" type="number" min="1" step="any" placeholder="m²"><button type="button" id="bpOwnAdd">Add</button></div>`;
     };
     const readCustom = () => { el("bpCust").querySelectorAll("[data-room]").forEach(r => { custom[r.dataset.room] = [Math.max(0, Math.round(+r.querySelector("input").value) || 0), +r.querySelector(".ra").value || 1]; }); };
+    const loadPreset = k => {
+      Object.keys(custom).forEach(n => delete custom[n]);
+      list[k][2].forEach(([n, c, a]) => { custom[n] = [c, a]; if (!pool.some(x => x[0] === n)) pool.push([n, a]); });
+      drawCustom();
+    };
     const chosen = () => {
       const v = el("bpPre").value;
-      if (v === "other") { readCustom(); return { list:Object.entries(custom).filter(([, c]) => c[0] > 0).map(([n, c]) => R(n, c[0], c[1])), floors:p.floors || 1, name:"other" }; }
       if (v === "") return null;
-      const x = list[+v]; return { list:x[2], floors:x[1], name:x[0] };
+      readCustom();
+      return { list:Object.entries(custom).filter(([, c]) => c[0] > 0).map(([n, c]) => R(n, c[0], c[1])), floors:p.floors || 1, name:v === "other" ? "other" : list[+v][0] };
     };
     const summary = () => {
-      el("bpCust").hidden = el("bpPre").value !== "other";
+      el("bpCust").hidden = el("bpPre").value === "";
       const c = chosen(); el("bpPreMsg").textContent = "";
       if (!c) { el("bpPreNote").textContent = "The standard rooms for this building type will be used."; return; }
       const rooms = expand(c.list), need = Object.values(rooms).reduce((a, b) => a + b, 0), count = Object.keys(rooms).length;
       el("bpPreNote").innerHTML = `${count} rooms, about ${round(need)} m² of rooms${(+el("bpFl").value || 1) > 1 ? ` on each of ${el("bpFl").value} floors` : ""}. Your plot is ${round(plot)} m². Walking space (corridor) is added on top, so keep some spare area.`;
     };
-    el("bpPre").onchange = () => { const v = el("bpPre").value; if (v !== "" && v !== "other") el("bpFl").value = list[+v][1]; summary(); };
+    el("bpPre").onchange = () => { const v = el("bpPre").value; if (v !== "" && v !== "other") { el("bpFl").value = list[+v][1]; loadPreset(+v); } else if (v === "other") { Object.keys(custom).forEach(n => delete custom[n]); drawCustom(); } summary(); };
     el("bpFl").onchange = () => { const f = Math.max(1, Math.min(10, Math.round(+el("bpFl").value) || 1)); el("bpFl").value = f; p.floors = f; if (f === 1) delete p.floors; save(); summary(); };
     el("bpCust").onclick = e => {
       const b = e.target.closest("button"); if (!b) return;
@@ -1717,10 +1723,11 @@ const stdOf = p => Object.assign(stdBase(p.type), p.std || {});
       const rooms = expand(c.list), need = Object.values(rooms).reduce((a, b) => a + b, 0);
       if (need > plot * 0.92) { el("bpPreMsg").textContent = `These rooms need about ${round(need)} m², but your plot is only ${round(plot)} m² and some of it is needed for corridors and walls. Remove some rooms or make the plot bigger.`; return; }
       if (p.custom && !confirm("This replaces your edited blueprint with the new layout. Continue?")) return;
-      p.rooms = rooms; p.preset = el("bpPre").value === "other" ? "other" : c.name; p.floors = Math.max(1, Math.min(10, Math.round(+el("bpFl").value) || c.floors)); if (el("bpPre").value === "other") p.customRooms = custom;
+      p.rooms = rooms; p.preset = c.name; p.floors = Math.max(1, Math.min(10, Math.round(+el("bpFl").value) || c.floors)); p.customRooms = JSON.parse(JSON.stringify(custom));
       delete p.custom; save(); project(i);
     };
-    drawCustom(); summary();
+    const cur = el("bpPre").value; if (cur !== "" && cur !== "other" && !Object.keys(custom).length) loadPreset(+cur); else drawCustom();
+    summary();
   }
   const prev = project;
   project = i => {
@@ -2980,7 +2987,7 @@ function efficiency(p) {
   $("helpBtn").textContent = "💬 Help";
 
   // version label, so you can tell which copy of the website is live
-  document.querySelector("main").insertAdjacentHTML("afterend", '<p id="ver" style="text-align:center;font-size:12px;color:#8a826f;margin:0 0 90px">Sthapatya version 8 · 8 Dec 2026</p>');
+  document.querySelector("main").insertAdjacentHTML("afterend", '<p id="ver" style="text-align:center;font-size:12px;color:#8a826f;margin:0 0 90px">Sthapatya version 9 · 12 Dec 2026</p>');
   // draw the new look straight away
   if (data.lang) data.profile ? dashboard() : welcome(); else chooseLanguage();
 })();
