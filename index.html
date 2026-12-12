@@ -1256,6 +1256,22 @@ review = function () {
     "Lotus-shaped house of worship": ["Seating in rings under the central dome, with nine entrances", "A nine-pointed star on the floor in the centre", "A simple stand for reading the scriptures", "No idols, altar or priests: it is open to all faiths"]
   };
 
+  const MATHS = {
+    "Nagara temple (North India)": ["Square sanctum on the Vastu Purusha Mandala grid (8 × 8 or 9 × 9 padas), deity at the centre (Brahmasthana)", "Tower (shikhara) built from repeated smaller copies of itself: self-similarity", "Plan with stepped projections on each face: a square with offsets", "Mirror symmetry about the east-west axis"],
+    "Dravida temple (South India)": ["Tower (vimana) of storeys that shrink in a steady ratio: a geometric progression", "Gateway towers (gopuram) taller than the main tower: scale and proportion", "Courtyards as nested squares around the sanctum", "Pillar halls on an equal grid of bays"],
+    "Vesara temple (Karnataka)": ["Star-shaped plan made by rotating squares (the 'stellate' plan): rotational symmetry", "Lathe-turned pillars: solids of revolution", "Repeating friezes: translation symmetry"],
+    "Jain temple": ["Concentric circles and squares in the plan", "Marble shrines in a row on an equal spacing", "Triple umbrella: three discs in decreasing size"],
+    "Buddhist stupa": ["Dome as a hemisphere: surface area 2πr², volume (2/3)πr³", "Circle inside a square (mandala): the circle-and-square relation from the Sulba Sutras", "Four gateways at 90°: four-fold rotational symmetry", "Walking path (pradakshina): a circle of known circumference"],
+    "Pagoda": ["Tiers that shrink by a fixed ratio", "Eaves: curves and equal projection", "Octagonal or square plan: 8-fold or 4-fold symmetry"],
+    "Church (Gothic style)": ["Pointed arch: two circle arcs with centres on the base line", "Cross-shaped plan: a long rectangle and a shorter one at 90°", "Equal bays: repetition at fixed spacing"],
+    "Mosque": ["Dome on a square: the dome rests on a square through four corner arches (squinches or pendentives)", "Tessellation and geometric patterns in tiles", "Rows of equal width for prayer: a regular grid"],
+    "Gol Gumbaz (Vijayapura)": ["A square hall of about 41 m side under a huge hemispherical dome: circle on square", "Dome surface and volume formulas", "Whispering gallery: sound travels along a circular wall"],
+    "Gurudwara": ["Square hall around a central throne: centre of symmetry", "Dome on an octagonal or square base", "Pool (sarovar) as a rectangle with fixed ratio"],
+    "Synagogue": ["Rectangular hall with an axis towards the ark", "Seven-branch menorah: symmetry about the centre"],
+    "Parsi fire temple": ["Sanctum placed at the centre of the plan", "Square and rectangle rooms in a simple grid"],
+    "Lotus-shaped house of worship": ["Nine petals: 9-fold rotational symmetry, 40° between petals", "Circle divided into 9 equal sectors", "Petals as curved surfaces meeting at a point"]
+  };
+
   /* ----- the screen ----- */
   const HINDU = ["Nagara temple (North India)", "Dravida temple (South India)", "Vesara temple (Karnataka)"];
   temple = function () {
@@ -1283,6 +1299,9 @@ review = function () {
           <h3>Geometry of this view</h3><ul><li>Inside plan about ${(w / k).toFixed(1)} m × ${(d / k).toFixed(1)} m (length ÷ width = ${(Math.max(w, d) / Math.min(w, d)).toFixed(2)})</li>
           ${hindu ? `<li>The sanctum (garbhagriha) is a square, 6.5 m × 6.5 m, placed on the central axis. Temple plans follow the Vastu Purusha Mandala, a square grid (often 8 × 8 or 9 × 9 squares) with the main deity at the centre.</li>` : ""}</ul>
           <p class="note">Press "Walk inside" to look round at eye height. Walls are cut low so you can see everything.</p>`;
+      $("math").innerHTML += `<h3>Mathematics applied in this building</h3><ul>${(MATHS[name] || []).map(m => `<li>${m}</li>`).join("")}</ul>
+        <p><button type="button" id="goMaths">📐 Open the Maths Lab (calculators, Bagalkot and Kalaburagi temples, measure a picture)</button></p>`;
+      $("goMaths").onclick = () => { mathsLab(); scrollTo(0, 0); };
       $("math").innerHTML += `<p class="note">Simplified teaching models with illustrative sizes, not measured drawings. Sacred images are shown with respect and in a simple form; real places follow their own traditions, so ask a priest, scholar or elder about the details of the sacred rites.</p>`;
     };
     screen.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { view = b.dataset.view; make(); });
@@ -2987,7 +3006,7 @@ function efficiency(p) {
   $("helpBtn").textContent = "💬 Help";
 
   // version label, so you can tell which copy of the website is live
-  document.querySelector("main").insertAdjacentHTML("afterend", '<p id="ver" style="text-align:center;font-size:12px;color:#8a826f;margin:0 0 90px">Sthapatya version 9 · 12 Dec 2026</p>');
+  document.querySelector("main").insertAdjacentHTML("afterend", '<p id="ver" style="text-align:center;font-size:12px;color:#8a826f;margin:0 0 90px">Sthapatya version 10 · 12 Dec 2026</p>');
   // draw the new look straight away
   if (data.lang) data.profile ? dashboard() : welcome(); else chooseLanguage();
 })();
