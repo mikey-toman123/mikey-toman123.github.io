@@ -187,32 +187,102 @@ function split(rooms, x, y, w, h) {
     : [...split(first, x, y, w, h * f), ...split(rest, x, y + h * f, w, h * (1 - f))];
 }
 
+// Room positions for a plot. The blueprint always keeps walking space (corridor, lobby or
+// temple walkway) between the rooms. If the person edited the blueprint, their version is used.
+// Each room: { name, x, y, w, h, kind } where kind "move" means corridor / passage / walkway.
+function layoutRooms(p, L, W) {
+  if (p.custom && p.custom.length) return p.custom.map(r => ({ ...r }));
+  const src = p.rooms || (window.STD_ROOMS || ROOMS)[p.type] || {};
+  const entries = Object.entries(src);
+  const kindName = String(TEXT.en.types[p.type] || "");
+  const plain = (w, h) => split(entries, 0, 0, w, h);
+  const swap = r => ({ ...r, x:r.y, y:r.x, w:r.h, h:r.w });
+  const A = Math.max(L, W), B = Math.min(L, W), flip = W > L;   // A is the long side
+  const done = list => (flip ? list.map(swap) : list);
+  const temple = /temple/i.test(kindName), house = /house|apartment/i.test(kindName);
+  // a temple keeps a walkway around the sanctum (pradakshina path) along one side
+  if (temple) {
+    const pw = Math.min(1.2, B / 5);
+    if (B - pw < 2) return plain(L, W);
+    return done([...split(entries, 0, 0, A, B - pw), { name:"Pradakshina path", x:0, y:B - pw, w:A, h:pw, kind:"move" }]);
+  }
+  if (entries.length < 3 || B < 4.5) return plain(L, W);
+  const cw = /hospital/i.test(kindName) ? 2.4 : house ? 1.2 : 1.8;
+  const label = house ? "Passage" : "Corridor";
+  const free = B - cw;
+  if (free < 2.4) return plain(L, W);
+  const rooms = [];
+  let corridorY;
+  if (free >= 4) {
+    // rooms on both sides of a central corridor
+    const sorted = entries.slice().sort((a, b) => b[1] - a[1]), top = [], low = []; let wt = 0, wl = 0;
+    sorted.forEach(e => { if (wt <= wl) { top.push(e); wt += e[1]; } else { low.push(e); wl += e[1]; } });
+    const dTop = Math.min(free - 2, Math.max(2, free * wt / (wt + wl)));
+    rooms.push(...split(top, 0, 0, A, dTop)); corridorY = dTop;
+    if (low.length) rooms.push(...split(low, 0, dTop + cw, A, free - dTop));
+  } else {
+    // narrow plot: rooms on one side, corridor along the other
+    rooms.push(...split(entries, 0, 0, A, free)); corridorY = free;
+  }
+  if (!house && A > 8) {
+    const lobby = Math.min(cw * 1.8, A * 0.25);
+    rooms.push({ name:"Entrance lobby", x:0, y:corridorY, w:lobby, h:cw, kind:"move" }, { name:label, x:lobby, y:corridorY, w:A - lobby, h:cw, kind:"move" });
+  } else rooms.push({ name:label, x:0, y:corridorY, w:A, h:cw, kind:"move" });
+  return done(rooms);
+}
+
+// Sizes of the usual materials (suggested, the person can change them for each project)
+const SPEC = { "Cement":"50 kg bag (OPC/PPC 43 or 53 grade)", "Steel reinforcement bars":"Fe 500 bars, 12 m long; 8, 10, 12, 16, 20 mm", "Sand":"River or M-sand; 1 m³ ≈ 35.3 ft³ ≈ 1.5 tonne", "Coarse aggregate":"20 mm and 10 mm crushed stone; 1 m³ ≈ 1.5 tonne",
+  "Bricks":"Modular 190 × 90 × 90 mm (older size 230 × 110 × 75 mm)", "Fly ash bricks":"230 × 110 × 75 mm", "AAC blocks":"600 × 200 × 200 mm", "Concrete blocks":"400 × 200 × 200 mm", "Solid blocks":"400 × 200 × 200 mm", "Hollow blocks":"400 × 200 × 200 mm",
+  "Floor tiles":"600 × 600 mm vitrified (2.8 tiles per m²)", "Paint":"20 litre bucket", "Granite":"20 mm slab", "Marble":"18 mm slab", "Plywood":"2440 × 1220 mm sheet, 12 mm", "Glass":"5 mm clear", "Doors":"Main 1000 × 2100 mm, rooms 900 × 2100 mm", "Windows":"1200 × 1200 mm" };
+const specOf = (p, m) => (p.specs && p.specs[m] !== undefined) ? p.specs[m] : (SPEC[m] || "");
+const money = v => (Math.round(v * 100) / 100).toLocaleString("en-IN", { maximumFractionDigits:2 });
+const costOf = (p, m, q) => (+((p.cost || {})[m]) || 0) * (q === undefined ? (p.qty[m] || 0) : q);
+const totalCost = p => Object.keys(p.qty || {}).reduce((s, m) => s + costOf(p, m), 0);
+const cur = p => p.cur || "₹";
+// lengths are stored in metres. People can read and type them in other units.
+const UNITS = { m:["metres", "m", 1], cm:["centimetres", "cm", 0.01], mm:["millimetres", "mm", 0.001], ft:["feet", "ft", 0.3048], in:["inches", "in", 0.0254] };
+const curUnit = () => UNITS[data.unit] ? data.unit : "m";
+const toM = v => v * UNITS[curUnit()][2];
+const fromM = m => m / UNITS[curUnit()][2];
+const r2 = v => Math.round(v * 100) / 100;
+const fmt = m => {
+  const u = curUnit();
+  if (u === "ft") { const tot = m / 0.3048; let f = Math.floor(tot + 1e-9), i = Math.round((tot - f) * 120) / 10; if (i >= 12) { f++; i = 0; } return `${r2(tot)} ft (${f}′ ${i}″)`; }
+  return `${r2(fromM(m))} ${UNITS[u][1]}`;
+};
+const fmtA = a => ["ft", "in"].includes(curUnit()) ? `${r2(a * 10.7639)} sq ft (${r2(a)} m²)` : `${r2(a)} m²`;
+
 function project(i) {
   const p = data.projects[i];
   p.qty = p.qty || {}; p.own = p.own || []; p.units = p.units || {}; window.CUSTOM_UNITS = p.units;
   const suggested = DEFAULTS[p.type];
   const list = [...new Set([...suggested, ...ALL, ...EXTRA, ...p.own])];
-  const rooms = split(Object.entries(ROOMS[p.type]), 0, 0, p.length, p.width);
+  const rooms = layoutRooms(p, p.length, p.width);
   const line = Math.max(p.length, p.width) / 250;
-  const plan = rooms.map((r, n) => `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="#dfe6f1" stroke="#14284b" stroke-width="${line}"/>
+  const plan = rooms.map((r, n) => `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="${r.kind === "move" ? "#f4e7c3" : "#dfe6f1"}" stroke="#14284b" stroke-width="${line}"/>
     <text x="${r.x + r.w / 2}" y="${r.y + r.h / 2}" font-size="${Math.min(r.w / 5, r.h / 3)}" text-anchor="middle" dominant-baseline="middle">${n + 1}</text>`).join("");
-  const key = rooms.map((r, n) => `<li>${r.name}: ${r.w.toFixed(2)} × ${r.h.toFixed(2)} m (${(r.w * r.h).toFixed(2)} m²)</li>`).join("");
+  const key = rooms.map((r, n) => `<li>${safe(r.name)}${r.kind === "move" ? " (walking space)" : ""}: ${fmt(r.w)} × ${fmt(r.h)} (${fmtA(r.w * r.h)})</li>`).join("");
   const rows = list.map((m, n) => `<div class="row"><span>${safe(m)}${suggested.includes(m) ? ` <small class="tag">${t().suggested}</small>` : ""}</span>
     <button type="button" data-n="${n}" data-d="-1" aria-label="minus ${safe(m)}">−</button>
     <input type="number" min="0" step="any" inputmode="decimal" data-q="${n}" value="${p.qty[m] || 0}" aria-label="${t().qty} ${safe(m)}">
-    <button type="button" data-n="${n}" data-d="1" aria-label="plus ${safe(m)}">+</button><span class="unit" style="flex:none">${unitFor(m)}</span></div>`).join("");
+    <button type="button" data-n="${n}" data-d="1" aria-label="plus ${safe(m)}">+</button><span class="unit" style="flex:none">${unitFor(m)}</span>
+    <input type="number" min="0" step="any" inputmode="decimal" class="cost" data-cost="${n}" value="${(p.cost || {})[m] || ""}" placeholder="${cur(p)} per ${safe(unitFor(m))}" style="width:120px" aria-label="Cost of one ${safe(unitFor(m))} of ${safe(m)}">
+    <span style="flex-basis:100%"><small>Size or type:</small> <input class="spec" data-spec="${n}" value="${safe(specOf(p, m))}" maxlength="80" style="width:100%;text-align:left" aria-label="Size of ${safe(m)}"></span></div>`).join("");
   screen.innerHTML = `<h2>${safe(p.name)}</h2>
     <h2>${t().layout}</h2><svg viewBox="${-line} ${-line} ${p.length + 2 * line} ${p.width + 2 * line}">${plan}</svg>
     <ol>${key}</ol><p class="note">${t().concept}</p>
-    <h2>${t().allMat}</h2><p class="note">${t().howQty}</p>${rows}
+    <h2>${t().allMat}</h2><p class="note">${t().howQty} Type the price of one unit in the box next to each material, and the total cost is worked out for you.</p>${rows}
+    <div id="costBox" class="note" style="border:1.5px solid #b8923a;border-radius:12px;padding:10px;background:#fffaf0"></div>
     <form id="f"><label for="own">${t().custom}</label><input id="own" required pattern=".*\\S.*" placeholder="Example: Bamboo poles"><label for="ownUnit">Unit (kg, bags, m, pieces...)</label><input id="ownUnit" placeholder="units" maxlength="15"><button>${t().add}</button></form>
     <button type="button" id="ok">${t().confirm}</button><button type="button" class="alt" id="back">${t().back}</button>
     <div id="final" aria-live="polite"></div>`;
   const box = n => screen.querySelector(`[data-q="${n}"]`);
   const showFinal = () => {
     const c = p.confirmed || [];
-    document.getElementById("final").innerHTML = c.length ? `<h2>${t().final}</h2><table><tr><th>${t().item}</th><th>${t().qty}</th><th>${t().unit}</th></tr>
-      ${c.map(([m, q]) => `<tr><td>${safe(m)}</td><td>${q}</td><td>${unitFor(m)}</td></tr>`).join("")}</table>` : "";
+    document.getElementById("final").innerHTML = c.length ? `<h2>${t().final}</h2><table><tr><th>${t().item}</th><th>${t().qty}</th><th>${t().unit}</th><th>Size</th><th>Cost per unit</th><th>Total</th></tr>
+      ${c.map(([m, q]) => `<tr><td>${safe(m)}</td><td>${q}</td><td>${unitFor(m)}</td><td>${safe(specOf(p, m))}</td><td>${(p.cost || {})[m] ? cur(p) + money(p.cost[m]) : "-"}</td><td>${(p.cost || {})[m] ? cur(p) + money(costOf(p, m, q)) : "-"}</td></tr>`).join("")}
+      <tr><th colspan="5">Total cost</th><th>${cur(p)}${money(c.reduce((a, [m, q]) => a + costOf(p, m, q), 0))}</th></tr></table>` : "";
   };
   const set = (n, q) => {
     q = Math.max(0, Math.round((+q || 0) * 100) / 100);
@@ -220,6 +290,17 @@ function project(i) {
     if (p.confirmed) { delete p.confirmed; document.getElementById("final").innerHTML = `<p class="error">${t().changed}</p>`; }
     save(); return q;
   };
+  const showCost = () => {
+    const parts = Object.keys(p.qty).filter(m => p.qty[m] > 0 && p.cost && p.cost[m]).map(m => `${safe(m)}: ${p.qty[m]} × ${cur(p)}${money(p.cost[m])} = ${cur(p)}${money(costOf(p, m))}`);
+    const noPrice = Object.keys(p.qty).filter(m => p.qty[m] > 0 && !(p.cost && p.cost[m])).length;
+    document.getElementById("costBox").innerHTML = `<b>Estimated material cost: ${cur(p)}${money(totalCost(p))}</b>${parts.length ? "<br><small>" + parts.join("<br>") + "</small>" : ""}${noPrice ? `<br><small>${noPrice} material(s) have no price yet, so they are counted as 0.</small>` : ""}
+      <br><small>Currency symbol: <input id="curSym" value="${safe(cur(p))}" maxlength="4" style="width:60px"> This total is only what you typed. Prices change, so check with your supplier.</small>`;
+    document.getElementById("curSym").onchange = e => { p.cur = e.target.value.trim() || "₹"; save(); const y = scrollY; project(i); scrollTo(0, y); };
+  };
+  screen.querySelectorAll("[data-cost]").forEach(el => el.oninput = () => { p.cost = p.cost || {}; const m = list[+el.dataset.cost]; if (+el.value > 0) p.cost[m] = +el.value; else delete p.cost[m]; delete p.confirmed; save(); showCost(); });
+  screen.querySelectorAll("[data-spec]").forEach(el => el.onchange = () => { p.specs = p.specs || {}; p.specs[list[+el.dataset.spec]] = el.value.trim(); save(); });
+  screen.addEventListener("input", e => { if (e.target.matches("[data-q]")) showCost(); }); screen.addEventListener("click", e => { if (e.target.matches("[data-d]")) showCost(); });
+  showCost();
   const note = n => log("evQty", `${p.name}: ${list[n]} = ${p.qty[list[n]] || 0} ${unitFor(list[n])}`);
   screen.querySelectorAll("[data-d]").forEach(b => b.onclick = () => {
     const n = +b.dataset.n, before = p.qty[list[n]] || 0; box(n).value = set(n, +box(n).value + +b.dataset.d);
@@ -311,11 +392,11 @@ function newProject() {
   };
 }
 
-document.getElementById("langButton").onclick = chooseLanguage;
+document.getElementById("langButton").onclick = () => chooseLanguage();
 document.getElementById("avatar").onclick = () => { viewProfile(); scrollTo(0, 0); };
 showAvatar();
-if (!data.lang) chooseLanguage();
-else { document.documentElement.lang = data.lang; data.profile ? dashboard() : welcome(); }
+// the last script (polish.js) draws the first screen, once every language is loaded
+if (TEXT[data.lang]) { document.documentElement.lang = data.lang; data.profile ? dashboard() : welcome(); }
 </script>
 <script>
 // Sthapatya extras: 3D viewer, temple viewer, interior planner, reviews, help
@@ -413,7 +494,7 @@ function back(fn) { screen.insertAdjacentHTML("beforeend", '<button type="button
 /* ---------- 3D building preview ---------- */
 function building3d(i) {
   const p = data.projects[i], L = p.length, W = p.width, out = [], H = 3, T = 0.15;
-  const rooms = split(Object.entries(ROOMS[p.type]), 0, 0, L, W);
+  const rooms = layoutRooms(p, L, W);
   const step = Math.max(1.5, Math.max(L,W)/20);
   ground(out, L*1.3, W*1.3, "#a9b782");
   const colors = ["#d8c7a3","#c9d3df","#e3c4b0","#cdd9c0","#ded3e0","#e8ddb5"];
@@ -887,6 +968,330 @@ review = function () {
 };
 
 </script>
+<script>
+// Sacred architecture with an Inside view: idols, altars, lamps and other holy items for every tradition.
+// These are simplified teaching models, drawn with respect. Real places follow their own traditions.
+(() => {
+  const C = { stone:"#d8c59f", stone2:"#cdb98f", wall:"#cdb98f", gold:"#d4a72c", red:"#a8332a", brass:"#c9972b", wood:"#7a4b2a", white:"#f3efe6", saffron:"#e29b2e", green:"#2f7f73", blue:"#3f65a8", marble:"#ece8df", dark:"#3a3a3a", flame:"#ff9d2e" };
+  const PI = Math.PI;
+
+  /* ----- small helpers ----- */
+  // draws what fn builds, flat on the ground (layer: bigger numbers are drawn first, so they sit lower)
+  const under = (o, fn, layer = 1) => { const n = o.length; fn(); for (let k = n; k < o.length; k++) o[k].ground = layer; };
+  const floor = (o, x, z, w, d, c1, c2, layer = 1) => under(o, () => {
+    const nx = Math.max(1, Math.min(8, Math.round(w / 1.6))), nz = Math.max(1, Math.min(10, Math.round(d / 1.6)));
+    for (let a = 0; a < nx; a++) for (let b = 0; b < nz; b++)
+      quad(o, [x + a * w / nx, .02, z + b * d / nz], [x + (a + 1) * w / nx, .02, z + b * d / nz], [x + (a + 1) * w / nx, .02, z + (b + 1) * d / nz], [x + a * w / nx, .02, z + (b + 1) * d / nz], (a + b) % 2 ? c2 : c1, 9);
+  }, layer);
+  const disc = (o, x, z, r, color, sides, layer = 1) => under(o, () => lathe(o, x, .02, z, [[r, 0], [0, 0]], color, sides), layer);
+  // low walls round a hall centred on x=0,z=0, with a doorway in the front wall (the front is -z)
+  const shell = (o, w, d, h, c, gap = 2.2) => {
+    cube(o, 0, 0, d / 2, w, h, .3, c); cube(o, -w / 2, 0, 0, .3, h, d, c); cube(o, w / 2, 0, 0, .3, h, d, c);
+    const s = (w - gap) / 2; cube(o, -(gap / 2 + s / 2), 0, -d / 2, s, h, .3, c); cube(o, gap / 2 + s / 2, 0, -d / 2, s, h, .3, c);
+  };
+  // build something at the origin, then move, turn and scale it. It faces -z (towards the door); yaw turns it.
+  const place = (o, build, x, y, z, s = 1, yaw = 0) => {
+    const t = []; build(t); const c = Math.cos(yaw), n = Math.sin(yaw);
+    t.forEach(f => o.push({ ...f, p:f.p.map(([a, b, d]) => [x + s * (a * c + d * n), y + s * b, z + s * (-a * n + d * c)]) }));
+  };
+  const sph = (o, x, y, z, r, c, sides = 10) => lathe(o, x, y, z, [0, 1, 2, 3, 4, 5, 6, 7, 8].map(k => { const a = -PI / 2 + k * PI / 8; return [Math.max(0, r * Math.cos(a)), r + r * Math.sin(a)]; }), c, sides);
+  const ring = (o, x, y, z, r, c, n = 18, t = .07) => { for (let k = 0; k < n; k++) { const a = k * 2 * PI / n; cube(o, x + r * Math.cos(a), y + r * Math.sin(a) - t / 2, z, t * 1.4, t, .05, c, 3); } };
+  const lotus = (o, x, y, z, r, c = "#e9a3b4") => lathe(o, x, y, z, [[r, 0], [r * 1.12, .07], [r * .95, .17], [r * .75, .24], [r * .55, .27], [0, .27]], c, 12);
+  const flame = (o, x, y, z, s = 1) => cone(o, x, y, z, .04 * s, .13 * s, C.flame, 6);
+  const diya = (o, x, y, z, s = 1) => { place(o, t => { lathe(t, 0, 0, 0, [[.12, 0], [.12, .04], [.04, .1], [.04, .5], [.14, .56], [.1, .62], [0, .62]], C.brass, 10); flame(t, 0, .62, 0); }, x, y, z, s); };
+  const candle = (o, x, y, z, h = .3, r = .03) => { cyl(o, x, y, z, r, h, "#f7f2e4", 8); flame(o, x, y + h, z, .8); };
+  const bell = (o, x, y, z) => lathe(o, x, y, z, [[.2, 0], [.17, .12], [.09, .32], [.02, .38]], C.brass, 10);
+  const pot = (o, x, y, z, s = 1) => place(o, t => { lathe(t, 0, 0, 0, [[.1, 0], [.2, .12], [.22, .26], [.12, .36], [.14, .4]], C.red, 10); sph(t, 0, .38, 0, .1, "#8a5a2a"); cone(t, 0, .5, 0, .04, .15, "#3c8f4a", 6); }, x, y, z, s);
+  const pillar = (o, x, z, color, h = 2.8, sides = 12, turn = 0) => lathe(o, x, 0, z, [[.32, 0], [.32, .2], [.22, .4], [.22, h - .6], [.3, h - .4], [.38, h - .2], [.38, h]], color, sides, turn);
+  const pillars = (o, xs, zs, color, h, sides, turn) => xs.forEach(x => zs.forEach(z => pillar(o, x, z, color, h, sides, turn)));
+
+  /* ----- figures (built at the origin, facing the door, about 1.7 units tall) ----- */
+  const standing = (o, { robe, skin, crown = C.gold, halo = true }) => {
+    lathe(o, 0, 0, 0, [[.3, 0], [.28, .5], [.22, .95]], robe, 10);
+    lathe(o, 0, .95, 0, [[.22, 0], [.25, .28], [.2, .46], [.07, .55]], skin, 10);
+    for (const s of [-1, 1]) cube(o, s * .3, .75, 0, .09, .6, .09, skin);
+    sph(o, 0, 1.45, 0, .12, skin); cyl(o, 0, 1.6, 0, .13, .05, crown, 10); cone(o, 0, 1.64, 0, .13, .3, crown, 10);
+    if (halo) ring(o, 0, 1.55, .22, .34, C.gold, 20);
+  };
+  const seated = (o, { robe, skin, halo = true }) => {
+    lotus(o, 0, 0, 0, .62); cube(o, 0, .27, 0, .95, .2, .6, robe);
+    lathe(o, 0, .47, 0, [[.3, 0], [.32, .3], [.27, .62], [.2, .72], [.12, .76]], robe, 10);
+    cube(o, 0, .55, -.3, .34, .1, .2, skin); for (const s of [-1, 1]) cube(o, s * .3, .6, -.05, .1, .35, .1, skin);
+    sph(o, 0, 1.18, 0, .15, skin);
+    if (halo) ring(o, 0, 1.35, .25, .38, C.gold, 20);
+  };
+  const FIG = {
+    "Shiva (lingam)": o => {
+      lathe(o, 0, 0, 0, [[.55, 0], [.55, .14], [.36, .14]], "#2e2e2e", 14); cube(o, 0, 0, -.62, .22, .1, .3, "#2e2e2e");
+      cyl(o, 0, .14, 0, .2, .55, "#3a3a3a", 14); lathe(o, 0, .69, 0, [[.2, 0], [.17, .08], [.1, .16], [0, .19]], "#3a3a3a", 14);
+      for (let k = 0; k < 6; k++) { const a = k * PI / 3; cone(o, .38 * Math.cos(a), .14, .38 * Math.sin(a), .05, .1, "#3c8f4a", 5); }
+      cyl(o, .78, 0, .3, .02, 1.5, C.gold, 6); for (const dx of [-.1, 0, .1]) cone(o, .78 + dx, 1.5, .3, .03, dx ? .22 : .3, C.gold, 5);
+    },
+    "Vishnu": o => {
+      lotus(o, 0, 0, 0, .55); place(o, t => standing(t, { robe:"#e0b13b", skin:"#3b5f9c" }), 0, .27, 0, 1);
+      for (const s of [-1, 1]) cube(o, s * .42, 1.48, 0, .28, .07, .07, "#3b5f9c");
+      cyl(o, .62, 1.3, 0, .1, .03, C.gold, 12); sph(o, -.62, 1.3, 0, .06, C.white, 8); cone(o, -.3, 1.2, -.12, .06, .12, "#e9a3b4", 6);
+    },
+    "Ganesha": o => {
+      lotus(o, 0, 0, 0, .65); const sk = "#d2662f";
+      cube(o, 0, .27, 0, .8, .18, .55, "#c0562c"); sph(o, 0, .42, -.02, .34, sk); sph(o, 0, 1.0, -.05, .2, sk);
+      for (const s of [-1, 1]) { cube(o, s * .25, 1.0, -.02, .03, .28, .22, "#e08a54"); cube(o, s * .07, .95, -.27, .03, .03, .1, C.white); cube(o, s * .38, .62, -.1, .1, .3, .1, sk); }
+      cube(o, 0, .98, -.26, .09, .1, .14, sk); cube(o, 0, .84, -.32, .09, .16, .09, sk); cube(o, .04, .76, -.36, .09, .1, .1, sk);
+      cyl(o, 0, 1.2, -.05, .13, .05, C.gold, 10); cone(o, 0, 1.25, -.05, .13, .3, C.gold, 10); cyl(o, .1, .45, -.38, .12, .06, C.gold, 10); sph(o, .1, .5, -.38, .05, "#e6c36a", 6);
+      ring(o, 0, 1.15, .25, .38, C.gold, 20);
+    },
+    "Devi (Durga / Lakshmi)": o => {
+      lotus(o, 0, 0, 0, .55); place(o, t => standing(t, { robe:"#b3261e", skin:"#e0b59b" }), 0, .27, 0, 1);
+      for (const s of [-1, 1]) { cube(o, s * .42, 1.48, 0, .28, .07, .07, "#e0b59b"); cone(o, s * .62, 1.3, 0, .06, .14, "#e9a3b4", 6); }
+      cube(o, -.95, 0, 0, .7, .35, .3, "#c99a3a"); sph(o, -.95, .3, -.25, .16, "#c99a3a"); cube(o, -.95, .15, .32, .06, .06, .3, "#c99a3a");
+    },
+    "Hanuman": o => {
+      lotus(o, 0, 0, 0, .5); place(o, t => standing(t, { robe:"#c9531f", skin:"#d9622b" }), 0, .27, 0, 1);
+      cyl(o, .45, .27, -.05, .05, .9, C.gold, 8); sph(o, .45, 1.17, -.05, .14, C.gold, 8);
+      cube(o, 0, .5, .3, .07, .5, .07, "#d9622b"); cube(o, 0, 1.0, .3, .07, .07, .28, "#d9622b"); cube(o, 0, 1.0, .6, .07, .3, .07, "#d9622b");
+    },
+    "Murugan (Kartikeya)": o => {
+      lotus(o, 0, 0, 0, .5); place(o, t => standing(t, { robe:"#e0b13b", skin:"#a6623b" }), 0, .27, 0, 1);
+      cyl(o, .45, .27, 0, .03, 1.9, "#bbbfc4", 6); cone(o, .45, 2.17, 0, .1, .4, "#cfd2d6", 4);
+      cube(o, -.8, 0, 0, .3, .3, .5, "#2c6fa8"); sph(o, -.8, .28, -.3, .1, "#2c6fa8", 8); ring(o, -.8, .7, .3, .45, "#2c8f70", 14, .1);
+    },
+    "Krishna": o => {
+      lotus(o, 0, 0, 0, .5); place(o, t => standing(t, { robe:"#e0b13b", skin:"#3b5f9c" }), 0, .27, 0, 1);
+      cube(o, 0, 1.52, -.18, .55, .04, .04, "#8a5a2a"); cone(o, .08, 2.1, 0, .05, .25, "#1f8f7a", 6);
+    }
+  };
+  const DEITIES = Object.keys(FIG);
+  const buddha = (o, robe = C.saffron) => seated(o, { robe, skin:"#d9a441" });
+  const tirthankara = o => {
+    seated(o, { robe:C.marble, skin:C.marble, halo:false });
+    cyl(o, 0, 1.5, 0, .02, 1.3, "#c8c8c8", 6); [[.52, 2.55], [.4, 2.7], [.28, 2.85]].forEach(([r, y]) => lathe(o, 0, y, 0, [[r, 0], [r * .8, .08], [0, .1]], "#d8d8d8", 12));
+  };
+  const madonna = o => {
+    lathe(o, 0, 0, 0, [[.3, 0], [.26, .6], [.18, 1.1], [.2, 1.3], [.1, 1.45]], "#3f65a8", 10); sph(o, 0, 1.45, 0, .12, "#e6c9b0"); cone(o, 0, 1.5, .02, .17, .26, C.white, 10);
+    cube(o, 0, 1.0, -.2, .12, .12, .1, "#e6c9b0"); ring(o, 0, 1.58, .2, .26, C.gold, 14, .05);
+  };
+  const nandi = o => {
+    cube(o, 0, 0, 0, 1, .12, 1.4, "#cdb98f"); cube(o, 0, .12, 0, .55, .42, .9, "#f2eee2"); sph(o, 0, .42, -.2, .17, "#f2eee2", 8); cube(o, 0, .3, .55, .26, .28, .3, "#f2eee2");
+    for (const s of [-1, 1]) { cone(o, s * .12, .62, .6, .03, .14, "#f2eee2", 5); cube(o, s * .17, .52, .5, .04, .1, .1, "#f2eee2"); }
+    cube(o, 0, .38, .48, .3, .05, .06, C.red);
+  };
+  const garuda = o => {
+    cube(o, 0, 0, 0, .9, .1, .9, "#cdb98f"); cube(o, 0, .1, 0, .34, .5, .26, "#d9622b"); sph(o, 0, .55, .02, .14, "#f2d27a", 8); cone(o, 0, .62, .15, .04, .18, "#e0a82a", 4);
+    for (const s of [-1, 1]) cube(o, s * .3, .35, 0, .05, .4, .3, "#a8332a");
+  };
+  const menorah = o => {
+    lathe(o, 0, 0, 0, [[.2, 0], [.2, .05], [.05, .12]], C.gold, 10); cyl(o, 0, .05, 0, .025, .55, C.gold, 6);
+    cube(o, 0, .4, 0, .9, .03, .03, C.gold);
+    for (const x of [-.45, -.3, -.15, 0, .15, .3, .45]) { cyl(o, x, .4, 0, .018, .3, C.gold, 5); flame(o, x, .7, 0, .5); }
+  };
+  const flagpole = (o, x, z, h, cloth) => {
+    cyl(o, x, 0, z, .09, h, C.brass, 8); sph(o, x, h, z, .15, C.gold, 8);
+    if (cloth) { o.push({ p:[[x + .09, h - .2, z], [x + 1.6, h - .75, z], [x + .09, h - 1.5, z]], color:cloth }); o.push({ p:[[x + .09, h - .2, z], [x + .09, h - 1.5, z], [x + 1.6, h - .75, z]], color:cloth }); }
+  };
+
+  /* ----- extra things seen on the OUTSIDE of some models ----- */
+  const OUTER = {
+    "Nagara temple (North India)": (o, st) => { for (const x of [-2, 2]) place(o, t => { cyl(t, 0, 0, 0, .16, 2.2, C.dark, 8); for (const y of [.5, 1.2, 1.9]) cyl(t, 0, y, 0, .3, .08, C.brass, 8); }, x, 0, -10.2); flagpole(o, 0, -11.5, 6, "#e86a1f"); },
+    "Dravida temple (South India)": (o, st) => { if (st.deity.startsWith("Shiva")) place(o, nandi, 0, .4, -5, 1, PI); else if (st.deity === "Vishnu") place(o, garuda, 0, .4, -5, 1.3, PI); flagpole(o, 0, -8, 7.5, null); for (const y of [2, 3.5, 5]) cyl(o, 0, y, -8, .3, .12, C.brass, 8); },
+    "Vesara temple (Karnataka)": (o, st) => { if (st.deity.startsWith("Shiva")) place(o, nandi, 0, 0, -10, 1, PI); },
+    "Jain temple": o => { cyl(o, -3.5, 0, -8.5, .22, 6.5, C.marble, 10); cube(o, -3.5, 6.5, -8.5, 1.1, .25, 1.1, C.marble); cube(o, -3.5, 6.75, -8.5, .5, .5, .5, C.marble); cone(o, -3.5, 7.25, -8.5, .4, .5, C.marble, 4); },
+    "Buddhist stupa": o => { cyl(o, -3, 0, -11.2, .3, 6, "#c9ab80", 10); for (const a of [0, PI / 2, PI, 3 * PI / 2]) cube(o, -3 + .35 * Math.cos(a), 6, -11.2 + .35 * Math.sin(a), .35, .5, .35, "#b09265"); dharmaChakra(o, -3, 6.9, -11.2); },
+    "Pagoda": o => { for (const x of [-3, 3]) place(o, t => { cube(t, 0, 0, 0, .6, .2, .6, "#9a9a9a"); cyl(t, 0, .2, 0, .15, 1, "#9a9a9a", 8); cube(t, 0, 1.2, 0, .6, .4, .6, "#9a9a9a"); cone(t, 0, 1.6, 0, .5, .4, "#7a7a7a", 4); flame(t, 0, 1.2, 0, 1.5); }, x, 0, -6.5);
+      place(o, t => { for (const a of [0, 2.1, 4.2]) cyl(t, .35 * Math.cos(a), 0, .35 * Math.sin(a), .05, .5, C.brass, 6); lathe(t, 0, .5, 0, [[.5, 0], [.4, .35], [.3, .4]], C.brass, 12); }, 0, 0, -6.5); },
+    "Church (Gothic style)": o => { place(o, madonna, 4.5, 0, -9.5, 1, 0); cube(o, 4.5, 0, -9.5, .9, .3, .9, "#b9ad99"); },
+    "Mosque": o => { place(o, t => { lathe(t, 0, 0, 0, [[1.4, 0], [1.4, .45], [1.2, .5], [0, .5]], "#e9e4d6", 8, PI / 8); lathe(t, 0, .5, 0, [[.9, 0], [.9, .2], [0, .2]], "#6fb3c9", 8, PI / 8); cyl(t, 0, .45, 0, .08, .55, C.brass, 6); cyl(t, 0, 1, 0, .3, .05, C.brass, 8); }, 0, 0, -9); },
+    "Gurudwara": o => { for (const x of [-4.5, 4.5]) flagpole(o, x, -9.5, 9, "#e86a1f"); },
+    "Gol Gumbaz (Vijayapura)": () => {}, "Synagogue": () => {}, "Parsi fire temple": () => {}, "Lotus-shaped house of worship": () => {}
+  };
+  function dharmaChakra(o, x, y, z) { ring(o, x, y + .3, z, .3, C.gold, 14, .06); cube(o, x - .3, y + .27, z, .6, .05, .05, C.gold); cube(o, x - .03, y, z, .05, .6, .05, C.gold); }
+
+  /* ----- INSIDE views. The door is at the front (-z); the main holy place is at the back (+z) ----- */
+  const hindu = (o, st, style) => {
+    const d = 18;
+    if (style === "dravida") {
+      // outer courtyard wall with a gateway
+      cube(o, 0, 0, 13, 26, 1.4, .4, "#b98b4e"); cube(o, -13, 0, -1, .4, 1.4, 28, "#b98b4e"); cube(o, 13, 0, -1, .4, 1.4, 28, "#b98b4e");
+      for (const s of [-1, 1]) { cube(o, s * 7.5, 0, -15, 11, 1.4, .4, "#b98b4e"); cube(o, s * 2.4, 0, -15, 2.6, 4.5, 2.6, C.stone); }
+      cube(o, 0, 3.4, -15, 2.2, 1.6, 2.6, "#c98f6b"); under(o, () => quad(o, [-13, .02, -15], [13, .02, -15], [13, .02, 13], [-13, .02, 13], "#bba983", 6), 2);
+      flagpole(o, 0, -10.5, 7.5, null); place(o, nandi, 0, 0, -8.7, 1, PI);
+    }
+    floor(o, -5, -d / 2, 10, d, C.stone, C.stone2);
+    shell(o, 10, d, 1.4, style === "dravida" ? "#c98f6b" : C.wall, 2.4);
+    // sanctum: a square room with a doorway
+    const sz = 6.5, cz = 5.25;
+    under(o, () => floor(o, -sz / 2 + .25, cz - sz / 2 + .25, sz - .5, sz - .5, "#e2d3ae", "#d6c59b"), .8);
+    cube(o, 0, 0, cz + sz / 2, sz, 1.6, .5, "#bfa97a"); for (const s of [-1, 1]) cube(o, s * sz / 2, 0, cz, .5, 1.6, sz, "#bfa97a");
+    for (const s of [-1, 1]) cube(o, s * (.95 + (sz / 2 - .95) / 2 + .1), 0, cz - sz / 2, sz / 2 - .85, 1.6, .5, "#bfa97a");
+    cube(o, 0, 1.6, cz - sz / 2, 1.9, .3, .5, "#bfa97a");
+    // the idol, on a pedestal
+    cube(o, 0, 0, cz + .3, 1.9, .55, 1.9, "#c9b58a"); cube(o, 0, .55, cz + .3, 1.5, .15, 1.5, "#bfa97a");
+    place(o, FIG[st.deity], 0, .7, cz + .3, 1.35);
+    for (const x of [-2.1, 2.1]) for (const z of [cz - 1.7, cz + 2.2]) diya(o, x, 0, z, 1.5);
+    cube(o, 0, 0, cz - 2.1, 1.4, .5, .6, C.wood); diya(o, -.4, .5, cz - 2.1); diya(o, .4, .5, cz - 2.1);
+    pot(o, -1.8, 0, cz - 2.2, 1.4); pot(o, 1.8, 0, cz - 2.2, 1.4);
+    // pillared hall (mandapa), bell, and the animal that faces the sanctum
+    pillars(o, [-3.5, -1.2, 1.2, 3.5], [-7, -4, -1], style === "vesara" ? "#8f9a8c" : style === "dravida" ? "#b98b4e" : "#9c7a55", 2.8, style === "vesara" ? 8 : 12, style === "vesara" ? PI / 8 : 0);
+    cube(o, 0, 2.5, -8.3, 7.6, .16, .16, C.wood); cyl(o, 0, 2.1, -8.3, .015, .4, "#444", 4); bell(o, 0, 1.75, -8.3);
+    if (st.deity.startsWith("Shiva")) place(o, nandi, 0, 0, -2.2, 1.1, PI);
+    if (st.deity === "Vishnu") place(o, garuda, 0, 0, -2.2, 1.4, PI);
+    if (style === "vesara") disc(o, 0, -4, 3.4, "#bfa97a", 8, .6);
+    for (const x of [-4.4, 4.4]) diya(o, x, 0, -8.4, 1.6);
+  };
+
+  const INSIDE = {
+    "Nagara temple (North India)": (o, st) => hindu(o, st, "nagara"),
+    "Dravida temple (South India)": (o, st) => hindu(o, st, "dravida"),
+    "Vesara temple (Karnataka)": (o, st) => hindu(o, st, "vesara"),
+    "Jain temple": o => {
+      floor(o, -6, -6, 12, 12, C.marble, "#e0dccf"); shell(o, 12, 12, 1.4, "#e4dfd2", 2.4);
+      for (const x of [-4, 0, 4]) { cube(o, x, 0, 5.2, 3.2, 1.5, .5, "#d9d3c4"); cube(o, x, 0, 4.1, 2.6, .6, 1.6, "#c9c2b0"); place(o, tirthankara, x, .6, 4.1, 1.1); diya(o, x - 1.5, 0, 3.2, 1.3); diya(o, x + 1.5, 0, 3.2, 1.3); }
+      pillars(o, [-3, -1, 1, 3], [-4.5, -2, .5], "#efeae0", 2.6, 12); pot(o, -1.8, 0, 1.6); pot(o, 1.8, 0, 1.6);
+      cube(o, 0, 2.4, -5.8, 5, .15, .15, C.wood); bell(o, 0, 1.9, -5.8);
+    },
+    "Buddhist stupa": o => {
+      disc(o, 0, 0, 9, "#cdb98f", 28); lathe(o, 0, 0, 0, [[9, 0], [9, 1], [8.7, 1], [8.7, 0]], "#c3a578", 28);
+      lathe(o, 0, 0, 0, [[5, 0], [5, .35], [0, .35]], "#bfa97a", 24);
+      // relic chamber inside the dome (cut open at the front)
+      cube(o, 0, .35, 1.4, 3.4, 1.8, .3, "#a8906a"); for (const s of [-1, 1]) cube(o, s * 1.55, .35, 0, .3, 1.8, 3, "#a8906a"); cube(o, 0, .35, -1.45, 3.4, .3, .3, "#a8906a");
+      lotus(o, 0, .35, 0, .6); cube(o, 0, .62, 0, .5, .3, .5, C.gold); dome(o, 0, .92, 0, .28, C.gold, 1.1); cone(o, 0, 1.2, 0, .04, .3, C.gold, 6);
+      for (let k = 0; k < 4; k++) { const a = k * PI / 2; place(o, t => buddha(t), 6.2 * Math.sin(a), .35, -6.2 * Math.cos(a), 1.2, PI * k + 0); }
+      for (let k = 0; k < 12; k++) { const a = k * PI / 6 + .26; diya(o, 7.8 * Math.cos(a), 1, 7.8 * Math.sin(a), 1); }
+      for (let k = 0; k < 16; k++) { const a = k * PI / 8; cube(o, 5.2 * Math.cos(a), .35, 5.2 * Math.sin(a), .12, .7, .12, C.red); }
+    },
+    "Pagoda": o => {
+      floor(o, -4.5, -4.5, 9, 9, "#c7b08a", "#b9a27c"); shell(o, 9, 9, 1.4, "#b5452f", 2);
+      cube(o, 0, 0, 2.6, 4, .8, 2.2, "#7a2b2b"); cube(o, 0, .8, 2.6, 3.4, .1, 1.8, C.gold);
+      place(o, t => buddha(t), 0, .9, 2.6, 1.6); for (const s of [-1, 1]) place(o, t => buddha(t, "#b5452f"), s * 2.6, 0, 3, 1.1);
+      cube(o, 0, 0, -.2, 2.6, .8, .8, "#7a2b2b"); for (const x of [-.8, 0, .8]) { sph(o, x, .8, -.2, .12, "#e0a82a", 8); } candle(o, -1.1, .8, -.2, .35); candle(o, 1.1, .8, -.2, .35);
+      place(o, t => { for (const a of [0, 2.1, 4.2]) cyl(t, .4 * Math.cos(a), 0, .4 * Math.sin(a), .06, .6, C.brass, 6); lathe(t, 0, .6, 0, [[.6, 0], [.5, .4], [.35, .45]], C.brass, 12); cone(t, 0, .9, 0, .03, .2, "#b0b0b0", 5); }, 0, 0, -2.2, 1);
+      for (const x of [-3.5, 3.5]) for (const z of [-3.5, 3.5]) { cyl(o, x, 2, z, .012, .8, "#444", 4); cyl(o, x, 1.4, z, .22, .6, C.red, 10); }
+      pillars(o, [-2.4, 2.4], [-2.4, 0.2], "#b5452f", 2.8, 10);
+    },
+    "Church (Gothic style)": o => {
+      floor(o, -3.5, -9, 7, 18, "#c9bfae", "#bdb3a1"); shell(o, 7, 18, 1.4, "#c9bfae", 2.2);
+      under(o, () => quad(o, [-.6, .03, -8.6], [.6, .03, -8.6], [.6, .03, 3.6], [-.6, .03, 3.6], "#8a1f2c", 6), .8);
+      for (let k = 0; k < 7; k++) for (const s of [-1, 1]) { const z = -6.5 + k * 1.3, x = s * 1.9; cube(o, x, 0, z, 2.5, .45, .5, C.wood); cube(o, x, .45, z - .22, 2.5, .5, .1, "#5a3d28"); }
+      cube(o, 0, 0, 6.4, 6.6, .35, 5.2, "#b9ad99"); cube(o, 0, .35, 7.6, 2.2, .95, .9, "#e8e2d2"); cube(o, 0, 1.3, 7.6, 2.4, .08, 1.0, C.white);
+      candle(o, -.8, 1.38, 7.6, .4); candle(o, .8, 1.38, 7.6, .4); cube(o, 0, 1.38, 7.6, .06, .4, .06, C.gold); cube(o, 0, 1.62, 7.6, .26, .06, .06, C.gold);
+      cube(o, 0, 1.1, 8.8, .22, 3.4, .12, "#5a3d28"); cube(o, 0, 3.0, 8.8, 1.4, .22, .12, "#5a3d28");
+      cube(o, -2.5, 0, 4.2, 1, 1.1, 1, C.wood); cube(o, -2.5, 1.1, 4.2, .9, .1, .9, "#5a3d28");
+      place(o, madonna, 2.6, .35, 8.5, 1.1, PI * 0); cube(o, 2.6, 0, 8.5, .9, .35, .9, "#b9ad99");
+      place(o, t => { lathe(t, 0, 0, 0, [[.2, 0], [.2, .6], [.3, .7], [.35, .9], [.25, .95], [0, .95]], "#b9ad99", 8); }, -2.2, 0, -7.6, 1);
+      cyl(o, 2.2, 0, 3.6, .1, 1.6, "#f7f2e4", 8); flame(o, 2.2, 1.6, 3.6, 1.2);
+      for (const x of [-3.4, 3.4]) for (const z of [-4, 0, 4]) cube(o, x, .5, z, .1, 1, .6, "#5a7fb5");
+    },
+    "Mosque": o => {
+      floor(o, -6, -5, 12, 10, "#e6e0cf", "#ddd6c2"); shell(o, 12, 10, 1.4, "#e9e4d6", 2.6);
+      // qibla wall with the mihrab (prayer niche) and the minbar (pulpit). There are no images in a mosque.
+      cube(o, 0, 0, 4.7, 1.9, 2.2, .3, "#2f7f73"); for (const s of [-1, 1]) cube(o, s * 1.05, 0, 4.5, .3, 2.3, .6, "#c9b07a"); cone(o, 0, 2.3, 4.55, 1.05, .8, "#c9b07a", 4); cyl(o, 0, 1.7, 4.4, .08, .08, C.gold, 8);
+      for (let k = 0; k < 4; k++) cube(o, 3, 0, 3.0 + k * .45, .9, .3 + k * .35, .45, C.wood); cube(o, 3, 0, 4.8, .9, 1.6, .5, C.wood); cube(o, 3, 1.6, 4.7, .8, .1, .7, C.wood); cone(o, 3, 1.7, 4.8, .5, .7, C.gold, 8);
+      for (let r = 0; r < 5; r++) for (let c = 0; c < 9; c++) cube(o, -4.8 + c * 1.2, .02, -3.6 + r * 1.35, .85, .03, 1.15, (r + c) % 2 ? "#2f6f5e" : "#7a2b2b", 3);
+      pillars(o, [-2.8, 2.8], [-2.6, 1.6], "#e9e4d6", 3, 12);
+      for (const [x, z] of [[-1.4, -1], [1.4, -1], [0, 2.2]]) { cyl(o, x, 2.4, z, .01, .9, "#555", 4); lathe(o, x, 1.8, z, [[.4, 0], [.34, .2], [0, .32]], C.gold, 10); flame(o, x, 1.75, z, 1.4); }
+      for (const x of [-5, 5]) { cube(o, x, 0, 3.4, .7, .35, .5, C.wood); cube(o, x, .35, 3.4, .55, .05, .35, C.white); }
+    },
+    "Gol Gumbaz (Vijayapura)": o => {
+      floor(o, -5, -5, 10, 10, "#cfc8b8", "#bdb5a2"); shell(o, 10, 10, 1.4, "#9d9488", 2.4);
+      cube(o, 0, 0, 0, 4.6, .3, 4.6, "#cfc8b8"); cube(o, 0, .3, 0, 3.4, .3, 3.4, "#e0dacb");
+      cube(o, 0, .6, 0, 1.7, .6, .8, "#2f7f73"); cube(o, 0, 1.2, 0, 1.4, .06, .6, "#2f7f73"); cube(o, .1, .6, -1.6, .5, .25, 1, C.white);
+      for (const [x, z, w, d] of [[-3.6, -2, .9, .45], [-3.6, 0, .9, .45], [-3.6, 2, .9, .45], [3.6, -2, .9, .45], [3.6, 0, .9, .45], [3.6, 2, .9, .45]]) cube(o, x, 0, z, w, .35, d + 1, "#e0dacb");
+      lathe(o, 0, 3.4, 0, [[4.9, 0], [4.9, .22], [4.4, .22], [4.4, 0]], "#9d9488", 28);
+      for (let k = 0; k < 8; k++) { const a = k * PI / 4; cyl(o, 4.5 * Math.cos(a), 1.4, 4.5 * Math.sin(a), .09, 2, "#9d9488", 6); }
+      cyl(o, 0, 2.8, 0, .01, .8, "#555", 4); lathe(o, 0, 2.2, 0, [[.5, 0], [.4, .3], [0, .4]], C.gold, 10);
+    },
+    "Gurudwara": o => {
+      floor(o, -7, -7, 14, 14, "#eee9dc", "#e5dfcf"); shell(o, 14, 14, 1.4, "#f1ede2", 3);
+      for (let k = 0; k < 6; k++) cube(o, 0, .02, -6 + k * 1.5, 10, .03, .9, k % 2 ? "#d8d2c0" : "#c9c2ae", 3);
+      cube(o, 0, 0, 5.2, 4.4, .5, 3.4, "#ece8df"); cube(o, 0, .5, 5.2, 2.6, .35, 2, C.gold);
+      cube(o, 0, .85, 5.2, 1.5, .26, 1.05, "#1f3a7a"); cube(o, 0, 1.11, 5.2, 1.5, .04, 1.05, "#e86a1f"); cube(o, 0, 1.15, 5.2, .5, .02, .3, "#f3efe6");
+      for (const [x, z] of [[-1.3, 4.2], [1.3, 4.2], [-1.3, 6.2], [1.3, 6.2]]) cyl(o, x, .5, z, .07, 2, C.gold, 8);
+      cube(o, 0, 2.5, 5.2, 3, .12, 2.4, C.gold); dome(o, 0, 2.62, 5.2, 1.3, C.gold, .6); cone(o, 0, 3.4, 5.2, .06, .35, C.gold, 6);
+      for (const s of [-1, 1]) { cyl(o, s * 1.4, .5, 3.9, .02, .9, "#f3efe6", 4); cube(o, s * 1.4, 1.35, 3.9, .12, .3, .04, "#f3efe6"); }
+      for (const x of [-5.5, 5.5]) for (const z of [-4, 0, 4]) diya(o, x, 0, z, 1.2);
+    },
+    "Synagogue": o => {
+      floor(o, -5, -6, 10, 12, "#d8ccb4", "#cdc0a6"); shell(o, 10, 12, 1.4, "#e0d3b8", 2.2);
+      // the ark (Aron Kodesh) holding the Torah scrolls. Jewish tradition uses no images of people or God.
+      cube(o, 0, 0, 5.6, 3.2, 2.9, .9, "#8a5a2a"); cube(o, 0, .2, 5.1, 2.5, 2.3, .08, "#8c1d2c"); gable(o, 0, 2.9, 5.6, 3.2, .6, .9, "#8a5a2a");
+      cube(o, -.3, 3.1, 5.6, .45, .7, .1, "#d8d4c4"); cube(o, .3, 3.1, 5.6, .45, .7, .1, "#d8d4c4");
+      cyl(o, 0, 2.6, 4.2, .012, .8, "#555", 4); lathe(o, 0, 2.2, 4.2, [[.14, 0], [.1, .2], [0, .22]], C.red, 8); flame(o, 0, 2.2, 4.2, 1);
+      place(o, menorah, -2.6, 0, 5.2, 1.6, 0);
+      cube(o, 0, 0, -.4, 2.8, .5, 2.6, "#b9a27c"); for (const [x, z, w, d] of [[0, -1.6, 2.8, .06], [-1.4, -.4, .06, 2.6], [1.4, -.4, .06, 2.6]]) cube(o, x, .5, z, w, .8, d, C.wood);
+      cube(o, 0, .5, -.4, 1.2, .9, .7, C.wood); cube(o, 0, 1.4, -.4, 1.3, .05, .8, C.white);
+      for (let k = 0; k < 5; k++) for (const s of [-1, 1]) { const z = -5 + k * 1.2 + (k > 1 ? 3 : 0); cube(o, s * 3.1, 0, z, 2.2, .45, .5, C.wood); cube(o, s * 3.1, .45, z - .22, 2.2, .45, .1, "#5a3d28"); }
+    },
+    "Parsi fire temple": o => {
+      floor(o, -5.5, -5, 11, 10, "#e9dfc7", "#ddd1b6"); shell(o, 11, 10, 1.4, "#e8d9bb", 2.2);
+      // the inner sanctuary: only the sacred fire is kept there
+      cube(o, 0, 0, 4.7, 4.6, 1.8, .4, "#d8c9a6"); for (const s of [-1, 1]) cube(o, s * 2.3, 0, 3, .4, 1.8, 3.4, "#d8c9a6"); for (const s of [-1, 1]) cube(o, s * 1.65, 0, 1.3, 1.3, 1.8, .4, "#d8c9a6");
+      under(o, () => floor(o, -2.1, 1.5, 4.2, 3.2, C.white, "#e4e0d4"), .8);
+      cube(o, 0, 0, 3.4, 1.5, .7, 1.5, "#8a8a8a");
+      place(o, t => { lathe(t, 0, 0, 0, [[.35, 0], [.4, .1], [.55, .5], [.62, .65], [.5, .72]], "#c5c8cc", 12); for (const [x, z, h] of [[0, 0, .5], [.15, .1, .35], [-.15, .08, .35], [.05, -.15, .3]]) cone(t, x, .72, z, .1, h, h > .4 ? "#ff8a1f" : "#ffd24a", 6); }, 0, .7, 3.4, 1.3);
+      cube(o, -1.7, 0, 2.2, .6, .6, .5, C.wood); for (const k of [0, 1, 2]) cube(o, -1.7 + k * .12 - .12, .6, 2.2, .05, .04, .3, "#b98b4e");
+      for (let k = 0; k < 3; k++) for (const s of [-1, 1]) cube(o, s * 3.2, 0, -4 + k * 1.6, 1.6, .45, .5, C.wood);
+      pillars(o, [-2.5, 2.5], [-3.6, -.6], "#f1e6cc", 2.8, 12);
+    },
+    "Lotus-shaped house of worship": o => {
+      disc(o, 0, 0, 8, "#efece4", 27); lathe(o, 0, 0, 0, [[7.7, 0], [7.7, 1.1], [7.4, 1.1], [7.4, 0]], "#f4f1ea", 27);
+      for (const r of [3.2, 4.3, 5.4, 6.5]) { const n = Math.floor(2 * PI * r / 1.0); for (let k = 0; k < n; k++) { const a = k * 2 * PI / n; if ((a * 9 / (2 * PI)) % 1 < .12 || (a * 9 / (2 * PI)) % 1 > .88) continue; cube(o, r * Math.cos(a), 0, r * Math.sin(a), .55, .45, .5, "#8a6b4a", 3); } }
+      disc(o, 0, 0, 2, C.gold, 9, .6); disc(o, 0, 0, 1.5, "#f4f1ea", 9, .5); cube(o, 0, 0, 0, .7, 1.1, .5, "#8a6b4a");
+      for (let k = 0; k < 9; k++) { const a = k * 2 * PI / 9 + PI / 9; cube(o, 7.5 * Math.cos(a), 0, 7.5 * Math.sin(a), .6, 1.4, .6, "#d9d3c4"); }
+    }
+  };
+
+  /* ----- what each place holds, in words ----- */
+  const ITEMS = {
+    "Nagara temple (North India)": ["Murti (idol) of the chosen deity on a pedestal in the garbhagriha, the square sanctum", "Deepam (oil lamps) on both sides of the sanctum door", "Kalasha (sacred pots) near the sanctum", "A bell at the entrance of the pillared hall (mandapa)", "A flag pole in front and lamp pillars at the steps", "Nandi faces a Shiva sanctum; Garuda faces a Vishnu sanctum"],
+    "Dravida temple (South India)": ["Murti of the chosen deity in the garbhagriha", "Dhwajastambha (flag pole) and Nandi or Garuda in the courtyard", "Deepam lamps, kalasha pots and a bell in the hall", "A gateway tower (gopuram) in the compound wall", "A hall of many pillars before the sanctum"],
+    "Vesara temple (Karnataka)": ["Murti of the chosen deity in a square sanctum", "Lathe-turned, star-shaped pillars in the hall (typical of Hoysala work)", "A star-shaped floor pattern in the hall", "Deepam lamps, kalasha pots and a bell", "Nandi facing a Shiva sanctum"],
+    "Jain temple": ["Three shrines with seated Tirthankara images in white marble", "A triple umbrella (chhatra) above each image", "Lamps and sacred pots in front of the shrines", "A tall pillar (manastambha) outside, with images facing four directions"],
+    "Buddhist stupa": ["Relic chamber with a golden casket on a lotus", "Four Buddha images facing the four directions", "Butter lamps along the circumambulation path", "A railing (vedika) round the path for walking clockwise", "An Ashoka-style pillar with the Dharma wheel outside"],
+    "Pagoda": ["A large seated Buddha on the altar, with two attendants", "An offering table with fruit, candles and incense", "A bronze incense burner", "Red hanging lanterns", "Stone lanterns outside"],
+    "Church (Gothic style)": ["Altar with a white cloth, candles and a cross", "A large cross on the east wall", "A statue of Mary", "Pews on both sides of the aisle with a red carpet", "Pulpit, baptismal font and a tall candle"],
+    "Mosque": ["Mihrab (prayer niche) showing the direction of Mecca", "Minbar (pulpit) with steps", "Rows of prayer rugs, all facing the mihrab", "Quran stands and hanging lamps", "A fountain for washing before prayer (outside)", "No images are used in a mosque"],
+    "Gol Gumbaz (Vijayapura)": ["Raised platform with the tomb markers (cenotaphs) of the Sultan and family; the real graves are in the crypt below", "The whispering gallery ring high up inside the dome", "A hanging lamp over the platform"],
+    "Gurudwara": ["Palki Sahib: the throne with the Guru Granth Sahib, the holy scripture, under a golden canopy", "Chaur (fans) waved over the scripture", "White carpets where the congregation (sangat) sits", "Nishan Sahib: saffron flags on tall poles outside", "No idols are used in a gurudwara"],
+    "Synagogue": ["Aron Kodesh (ark) holding the Torah scrolls, with a curtain", "Ner Tamid, the lamp that always burns", "Menorah beside the ark", "Bimah: the raised platform for reading the Torah", "Benches facing the ark. No images of people are used"],
+    "Parsi fire temple": ["The sacred fire in a silver urn (afarganyu) on a stone plinth, in the inner room", "Sandalwood offerings beside the fire", "Benches in the outer hall. Only the fire is worshipped"],
+    "Lotus-shaped house of worship": ["Seating in rings under the central dome, with nine entrances", "A nine-pointed star on the floor in the centre", "A simple stand for reading the scriptures", "No idols, altar or priests: it is open to all faiths"]
+  };
+
+  /* ----- the screen ----- */
+  const HINDU = ["Nagara temple (North India)", "Dravida temple (South India)", "Vesara temple (Karnataka)"];
+  temple = function () {
+    screen.innerHTML = `<h2>Sacred architecture</h2>
+      <label for="st">Choose a building</label><select id="st">${Object.entries(FAITH).map(([f, names]) => `<optgroup label="${f}">${names.map(k => `<option>${k}</option>`).join("")}</optgroup>`).join("")}</select>
+      <p id="views"><button type="button" data-view="out">🏛 Outside</button> <button type="button" class="alt" data-view="in">🪔 Inside with holy items</button></p>
+      <div id="dwrap" hidden><label for="dty">Deity in the sanctum</label><select id="dty">${DEITIES.map(d => `<option>${d}</option>`).join("")}</select></div>
+      <label for="sc">Size</label><input id="sc" type="range" min="0.5" max="2" step="0.1" value="1"><div id="v"></div><div id="math" aria-live="polite"></div>`;
+    let view = "out";
+    const make = () => {
+      const name = $("st").value, k = +$("sc").value, st = { deity:$("dty").value }, out = [];
+      $("dwrap").hidden = !HINDU.includes(name);
+      screen.querySelectorAll("[data-view]").forEach(b => b.className = b.dataset.view === view ? "" : "alt");
+      if (view === "out") { SACRED[name].build(out); (OUTER[name] || (() => {}))(out, st); } else INSIDE[name](out, st);
+      out.forEach(f => f.p = f.p.map(p => p.map(v => v * k)));
+      const all = out.flatMap(f => f.p), span = n => Math.max(...all.map(p => p[n])) - Math.min(...all.map(p => p[n]));
+      const w = span(0), h = span(1), d = span(2);
+      ground(out, w * 1.7, d * 1.7, view === "out" ? "#a9b782" : "#b8aa8c");
+      viewer($("v"), out, Math.max(w, h, d), view === "out" ? [0, 1.7, -d / 2 - 3] : [0, 1.6 * k, -d / 2 + 1], h / 2);
+      const s = SACRED[name], hindu = HINDU.includes(name);
+      $("math").innerHTML = view === "out"
+        ? `<h3>Main features</h3><ul>${s.facts.map(f => `<li>${f}</li>`).join("")}</ul><h3>Geometry of this model</h3>
+          <ul><li>Width ${w.toFixed(1)} m, depth ${d.toFixed(1)} m, height ${h.toFixed(1)} m</li><li>Height ÷ width = ${(h / w).toFixed(3)} (golden ratio φ = 1.618)</li></ul>`
+        : `<h3>Holy items you can see inside</h3><ul>${(ITEMS[name] || []).map(f => `<li>${f}</li>`).join("")}</ul>
+          <h3>Geometry of this view</h3><ul><li>Inside plan about ${(w / k).toFixed(1)} m × ${(d / k).toFixed(1)} m (length ÷ width = ${(Math.max(w, d) / Math.min(w, d)).toFixed(2)})</li>
+          ${hindu ? `<li>The sanctum (garbhagriha) is a square, 6.5 m × 6.5 m, placed on the central axis. Temple plans follow the Vastu Purusha Mandala, a square grid (often 8 × 8 or 9 × 9 squares) with the main deity at the centre.</li>` : ""}</ul>
+          <p class="note">Press "Walk inside" to look round at eye height. Walls are cut low so you can see everything.</p>`;
+      $("math").innerHTML += `<p class="note">Simplified teaching models with illustrative sizes, not measured drawings. Sacred images are shown with respect and in a simple form; real places follow their own traditions, so ask a priest, scholar or elder about the details of the sacred rites.</p>`;
+    };
+    screen.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { view = b.dataset.view; make(); });
+    $("st").onchange = $("sc").onchange = $("dty").onchange = make;
+    make(); back(dashboard);
+  };
+})();
+
+</script>
 <script src="config.js"></script>
 <script>
 // Host panel (people, feedback, team, website editing). Only the host and agents can open it.
@@ -1018,7 +1423,7 @@ review = function () {
     el("std").onclick = () => { delete p.rooms; save(); project(i); };
   };
   // use the custom room list wherever a project is drawn
-  const standard = ROOMS.slice();
+  const standard = ROOMS.slice(); window.STD_ROOMS = standard;
   const useRooms = fn => i => { const p = data.projects[i]; ROOMS[p.type] = p.rooms || standard[p.type]; fn(i); };
   project = useRooms(project);
 
@@ -1101,6 +1506,378 @@ review = function () {
     catch (e) { alert("Could not delete: " + e.message); }
   };
 
+})();
+
+</script>
+<script>
+// New project form with a choice of units (metres, centimetres, millimetres, feet, inches)
+newProject = function () {
+  screen.innerHTML = `<h2>${t().create}</h2><form id="f">
+    <label for="pn">${t().pname}</label><input id="pn" required pattern=".*\\S.*">
+    <label for="ty">${t().type}</label><select id="ty">${options(t().types)}</select>
+    <label for="un">📏 Measure in</label><select id="un">${Object.entries(UNITS).map(([k, v]) => `<option value="${k}"${k === curUnit() ? " selected" : ""}>${v[0]} (${v[1]})</option>`).join("")}</select>
+    <label for="le"><span class="un"></span> ${t().length.replace(/\s*\(.*\)/, "")}</label><input id="le" type="number" step="any" required>
+    <label for="wi"><span class="un"></span> ${t().width.replace(/\s*\(.*\)/, "")}</label><input id="wi" type="number" step="any" required>
+    <p class="note" id="conv"></p><p class="note">${t().suggest} ${t().limits}</p><p class="error" id="err" role="alert"></p>
+    <button>${t().save}</button><button type="button" class="alt" id="back">${t().back}</button></form>`;
+  on("back", () => dashboard());
+  const el = id => document.getElementById(id), val = id => el(id).value;
+  const label = () => screen.querySelectorAll(".un").forEach(x => x.textContent = "(" + UNITS[curUnit()][1] + ")");
+  const check = () => {
+    const l = toM(+val("le")), w = toM(+val("wi"));
+    el("err").textContent = sizeError(+val("ty"), l, w).replace(/(\d+(?:\.\d+)?) m(?![²\w])/g, (_, n) => fmt(+n));
+    el("conv").textContent = l > 0 && w > 0 ? `= ${fmt(l)} × ${fmt(w)}, area ${fmtA(l * w)}` : "";
+  };
+  const suggest = () => { const [l, w] = SIZES[+val("ty")]; el("le").value = r2(fromM(l)); el("wi").value = r2(fromM(w)); check(); };
+  el("ty").onchange = suggest;
+  el("un").onchange = () => { const l = toM(+val("le")), w = toM(+val("wi")); data.unit = val("un"); save(); label(); el("le").value = r2(fromM(l)); el("wi").value = r2(fromM(w)); check(); };
+  label(); suggest();
+  el("le").oninput = el("wi").oninput = check;
+  el("f").onsubmit = e => {
+    e.preventDefault();
+    const l = Math.round(toM(+val("le")) * 10000) / 10000, w = Math.round(toM(+val("wi")) * 10000) / 10000;
+    if (sizeError(+val("ty"), l, w)) return check();
+    log("evProject", `${val("pn").trim()}: ${t().types[+val("ty")]}, ${l} × ${w} m`);
+    data.projects.push({ name:val("pn").trim(), type:+val("ty"), length:l, width:w });
+    save(); dashboard();
+  };
+};
+
+// Suggested wall, door and height sizes (typical Indian practice and National Building Code rules of thumb). People can change every value.
+const STD_LABELS = [
+  ["wallH", "Floor to ceiling height", "At least 2.75 m for living rooms and kitchens (National Building Code). Taller rooms stay cooler."],
+  ["extT", "Outer wall thickness", "230 mm (9 inch) brick wall is the usual outer wall."],
+  ["intT", "Inner wall thickness", "115 mm (4.5 inch) brick partition wall."],
+  ["doorH", "Door height", "2.1 m is usual. Old Indian texts (Brihat Samhita) give a door height of twice its width."],
+  ["doorW", "Main door width", "1.0 m for a house main door. Public buildings need wider doors."],
+  ["roomDoorW", "Room door width", "0.9 m for rooms."],
+  ["bathDoorW", "Toilet or bathroom door width", "0.75 m is usual."],
+  ["windowSill", "Window sill height from floor", "0.9 m is usual."],
+  ["windowW", "Window width", "1.2 m is usual."],
+  ["windowH", "Window height", "1.2 m is usual."],
+  ["slab", "Roof slab thickness", "125 to 150 mm for normal rooms. Your engineer decides this."],
+  ["plinth", "Plinth height above ground", "300 to 600 mm keeps water out."],
+  ["riser", "Stair step height (riser)", "150 to 190 mm. Not more than 190 mm."],
+  ["tread", "Stair step depth (tread)", "250 to 300 mm. Not less than 250 mm."],
+  ["parapet", "Roof edge wall (parapet) height", "1.0 to 1.2 m for safety."]
+];
+const stdBase = type => {
+  const s = { wallH:3.0, extT:0.23, intT:0.115, doorH:2.1, doorW:1.0, roomDoorW:0.9, bathDoorW:0.75, windowSill:0.9, windowW:1.2, windowH:1.2, slab:0.15, plinth:0.45, riser:0.17, tread:0.28, parapet:1.0 };
+  const by = { 1:{ wallH:3.6, doorW:1.2, roomDoorW:1.0 }, 2:{ wallH:3.6, doorW:1.2, roomDoorW:1.2, riser:0.15 }, 3:{ wallH:3.3, doorW:1.2 }, 4:{ wallH:3.5, extT:0.46, doorW:1.2 }, 6:{ wallH:4.0, doorW:1.5 }, 7:{ wallH:3.0, doorW:1.5 }, 8:{ wallH:3.6, doorW:1.5 }, 9:{ wallH:3.3, doorW:1.2 }, 10:{ wallH:4.5, doorW:1.5 }, 11:{ wallH:3.6, doorW:1.2, roomDoorW:1.0 } };
+  return Object.assign(s, by[type] || {});
+};
+const stdOf = p => Object.assign(stdBase(p.type), p.std || {});
+
+</script>
+<script>
+// Blueprint editor: move, resize, add and remove rooms and corridors, with the reasons shown when something is wrong
+(() => {
+  const el = id => document.getElementById(id);
+  const css = document.createElement("style");
+  css.textContent = `
+    #bpSvg { width:100%; max-height:70vh; background:#fffdf7; border:1.5px solid #b8923a; border-radius:12px; touch-action:none; user-select:none; }
+    .bprow { display:grid; grid-template-columns:repeat(2,1fr) auto; grid-template-columns:repeat(2,1fr); gap:6px; align-items:end; background:#fff; border:1px solid #eadfc6; border-radius:12px; padding:10px; margin:8px 0; }
+    .bprow.sel { border-color:#b8923a; box-shadow:0 0 0 3px rgba(184,146,58,.3); }
+    .bprow .nm { grid-column:1 / -1; } .bprow label { font-size:12px; color:#6b6450; display:block; } .bprow input { width:100%; margin:2px 0 0; }
+    .bprow .ar { grid-column:1 / -1; font-size:13px; color:#14284b; } .bprow button { margin:0; padding:8px 12px; grid-column:1 / -1; }
+.brow { display:flex; align-items:center; gap:10px; border-top:1px solid #ddd3bd; padding:8px 0; flex-wrap:wrap; } .brow span { flex:1; } .brow button { margin:0; padding:4px 14px; } .brow input { width:90px; padding:6px; text-align:center; }
+    .bpbad { color:#a3231a; } .bpwarn { color:#8a5a00; } .bpok { color:#2b6b3a; }`;
+  document.head.appendChild(css);
+
+  const round = v => Math.round(v * 100) / 100;
+  const unitPicker = () => `<p><label for="unitSel" style="display:inline">📏 Measure in </label><select id="unitSel" style="width:auto;display:inline">${Object.entries(UNITS).map(([k, v]) => `<option value="${k}"${k === curUnit() ? " selected" : ""}>${v[0]} (${v[1]})</option>`).join("")}</select></p>`;
+
+  /* ---------- drop-down layouts for every building type ---------- */
+  const R = (name, n, area) => [name, n, area];
+  const PRESETS = {
+    0: [["1 BHK (1 bedroom, hall, kitchen, 1 bathroom)", 1, [R("Bedroom",1,12), R("Living",1,14), R("Kitchen",1,7), R("Bathroom",1,3.5)]],
+        ["2 BHK (2 bedrooms, 2 bathrooms)", 1, [R("Bedroom",2,12), R("Living",1,16), R("Dining",1,8), R("Kitchen",1,8), R("Bathroom",2,3.5)]],
+        ["3 BHK (3 bedrooms, 3 bathrooms, pooja)", 1, [R("Bedroom",3,13), R("Living",1,18), R("Dining",1,10), R("Kitchen",1,9), R("Bathroom",3,3.8), R("Pooja room",1,3.5)]],
+        ["4 BHK (4 bedrooms, study)", 1, [R("Bedroom",4,13), R("Living",1,20), R("Dining",1,12), R("Kitchen",1,10), R("Bathroom",4,4), R("Study",1,9), R("Pooja room",1,4)]],
+        ["Duplex (2 floors: ground floor rooms shown)", 2, [R("Living",1,18), R("Dining",1,10), R("Kitchen",1,9), R("Bedroom",1,12), R("Bathroom",1,4), R("Staircase",1,6), R("Pooja room",1,3.5)]],
+        ["Triplex (3 floors: ground floor rooms shown)", 3, [R("Living",1,18), R("Dining",1,10), R("Kitchen",1,9), R("Bedroom",1,12), R("Bathroom",1,4), R("Staircase",1,6), R("Store",1,5)]]],
+    1: [["Primary school (6 classrooms)", 1, [R("Classroom",6,30), R("Headmaster room",1,12), R("Staff room",1,20), R("Toilets",1,12), R("Library",1,30), R("Store",1,10)]],
+        ["High school (12 classrooms, labs)", 1, [R("Classroom",12,45), R("Science lab",2,60), R("Computer lab",1,50), R("Library",1,60), R("Staff room",1,35), R("Principal room",1,15), R("Office",1,15), R("Toilets",2,18), R("Store",1,12)]]],
+    2: [["Clinic (2 consulting rooms)", 1, [R("Reception",1,15), R("Waiting area",1,20), R("Consulting room",2,12), R("Pharmacy",1,15), R("Lab",1,15), R("Toilets",1,8)]],
+        ["30-bed hospital", 1, [R("Reception",1,25), R("Consulting room",4,12), R("Ward",3,60), R("ICU",1,40), R("Operation theatre",1,36), R("Pharmacy",1,20), R("Lab",1,30), R("Toilets",2,12), R("Store",1,15)]],
+        ["100-bed hospital", 1, [R("Reception",1,40), R("Consulting room",8,12), R("Ward",6,80), R("ICU",2,50), R("Operation theatre",3,36), R("Pharmacy",1,30), R("Lab",1,50), R("Scan room",1,30), R("Toilets",4,12), R("Store",2,20)]]],
+    3: [["Small office (about 10 people)", 1, [R("Reception",1,15), R("Open workspace",1,60), R("Cabin",2,14), R("Meeting room",1,20), R("Pantry",1,10), R("Toilets",1,12), R("Store",1,8)]],
+        ["Large office (about 50 people)", 1, [R("Reception",1,30), R("Open workspace",1,250), R("Cabin",5,14), R("Meeting room",3,25), R("Server room",1,15), R("Pantry",1,25), R("Toilets",2,15), R("Store",1,12)]]],
+    4: [["Small shrine", 1, [R("Garbhagriha",1,9), R("Mandapa",1,25), R("Porch",1,9)]],
+        ["Temple with antarala and mandapa", 1, [R("Garbhagriha",1,16), R("Antarala",1,6), R("Mandapa",1,36), R("Porch",1,12), R("Store",1,8)]],
+        ["Large temple complex", 1, [R("Garbhagriha",1,25), R("Antarala",1,9), R("Mandapa",1,64), R("Porch",1,16), R("Kalyana mandapa",1,100), R("Prasada hall",1,40), R("Office",1,12), R("Store",1,12)]]],
+    5: [["2 flats per floor (2 BHK each), typical floor", 4, [R("Flat A Living",1,16), R("Flat A Bedroom",2,12), R("Flat A Kitchen",1,8), R("Flat A Bathroom",2,3.5), R("Flat B Living",1,16), R("Flat B Bedroom",2,12), R("Flat B Kitchen",1,8), R("Flat B Bathroom",2,3.5), R("Staircase",1,10), R("Lift",1,4)]],
+        ["4 flats per floor (1 BHK each), typical floor", 4, [R("Flat Living",4,14), R("Flat Bedroom",4,12), R("Flat Kitchen",4,7), R("Flat Bathroom",4,3.5), R("Staircase",1,12), R("Lift",1,4)]]],
+    6: [["Small shopping complex (8 shops)", 1, [R("Shop",8,40), R("Common atrium",1,60), R("Toilets",1,20), R("Store",1,20), R("Security room",1,6)]],
+        ["Large shopping complex (16 shops, anchor store)", 1, [R("Shop",16,40), R("Anchor store",1,200), R("Food court",1,120), R("Common atrium",1,150), R("Toilets",2,20), R("Store",1,40), R("Security room",1,8)]]],
+    7: [["Budget hotel (typical floor, 10 rooms)", 1, [R("Hotel room",10,18), R("Reception",1,25), R("Restaurant",1,60), R("Kitchen",1,30), R("Store",1,15), R("Laundry",1,15)]],
+        ["Boutique hotel (6 rooms, restaurant)", 1, [R("Hotel room",6,24), R("Reception",1,25), R("Restaurant",1,80), R("Kitchen",1,35), R("Store",1,15)]]],
+    8: [["Small library", 1, [R("Reading hall",1,80), R("Stacks",1,60), R("Reception",1,12), R("Reference section",1,30), R("Office",1,10), R("Toilets",1,10)]],
+        ["Large library", 1, [R("Reading hall",2,120), R("Stacks",1,200), R("Reception",1,25), R("Reference section",1,60), R("Computer room",1,50), R("Office",1,15), R("Toilets",2,12)]]],
+    9: [["Small restaurant", 1, [R("Dining",1,60), R("Kitchen",1,25), R("Counter",1,10), R("Store",1,8), R("Toilets",1,8)]],
+        ["Large restaurant", 1, [R("Dining",1,150), R("Kitchen",1,50), R("Counter",1,15), R("Store",1,15), R("Toilets",2,10), R("Office",1,10)]]],
+    10: [["Community hall (200 people)", 1, [R("Main hall",1,150), R("Stage",1,25), R("Green room",2,10), R("Kitchen",1,25), R("Store",1,12), R("Toilets",2,10), R("Office",1,10)]],
+         ["Large hall (500 people)", 1, [R("Main hall",1,350), R("Stage",1,50), R("Green room",2,15), R("Kitchen",1,40), R("Store",1,20), R("Toilets",3,12), R("Office",1,12)]]],
+    11: [["Small college (8 classrooms, labs)", 1, [R("Classroom",8,60), R("Laboratory",2,70), R("Library",1,80), R("Principal room",1,20), R("Staff room",1,40), R("Office",1,20), R("Seminar hall",1,100), R("Toilets",2,18), R("Canteen",1,60)]]]
+  };
+  // rooms to pick from when the person chooses "Other" (name, usual area in m2)
+  const ALL_ROOMS = {
+    0: [["Bedroom",12],["Bathroom",4],["Kitchen",9],["Living",18],["Dining",10],["Pooja room",4],["Study",9],["Store",5],["Balcony",5],["Staircase",6],["Garage",15]],
+    1: [["Classroom",45],["Science lab",60],["Computer lab",50],["Library",60],["Staff room",30],["Principal room",15],["Office",15],["Toilets",15],["Store",10],["Hall",100]],
+    2: [["Reception",20],["Consulting room",12],["Ward",60],["ICU",40],["Operation theatre",36],["Pharmacy",20],["Lab",30],["Toilets",12],["Store",15]],
+    3: [["Reception",15],["Open workspace",100],["Cabin",14],["Meeting room",20],["Pantry",10],["Toilets",12],["Server room",15],["Store",8]],
+    4: [["Garbhagriha",16],["Antarala",6],["Mandapa",36],["Porch",12],["Kalyana mandapa",100],["Prasada hall",40],["Office",10],["Store",8]],
+    5: [["Flat Living",16],["Flat Bedroom",12],["Flat Kitchen",8],["Flat Bathroom",3.5],["Staircase",10],["Lift",4],["Lobby",12]],
+    6: [["Shop",40],["Anchor store",200],["Food court",120],["Common atrium",100],["Toilets",20],["Store",30],["Security room",6]],
+    7: [["Hotel room",20],["Reception",25],["Restaurant",60],["Kitchen",30],["Store",15],["Laundry",15],["Conference room",40]],
+    8: [["Reading hall",100],["Stacks",100],["Reception",15],["Reference section",40],["Computer room",40],["Office",12],["Toilets",10]],
+    9: [["Dining",80],["Kitchen",30],["Counter",10],["Store",10],["Toilets",8],["Office",10]],
+    10: [["Main hall",150],["Stage",30],["Green room",10],["Kitchen",25],["Store",12],["Toilets",10],["Office",10]],
+    11: [["Classroom",60],["Laboratory",70],["Library",80],["Principal room",20],["Staff room",40],["Office",20],["Seminar hall",100],["Canteen",60],["Toilets",18]]
+  };
+  const expand = list => { const rooms = {}; list.forEach(([name, n, area]) => { for (let k = 1; k <= n; k++) rooms[n > 1 ? name + " " + k : name] = area; }); return rooms; };
+
+
+  // wall, door and height details with suggested values
+  function stdPanel(i, p) {
+    const base = stdBase(p.type), cur = stdOf(p), u = UNITS[curUnit()], dp = u[2] < 0.01 ? 0 : 3;
+    const d = document.createElement("details");
+    d.innerHTML = `<summary><b>Wall, door and height details</b> (suggested, you can change them)</summary>
+      <p class="note">These values are used in the 3D view. They are typical sizes, not a design. Your engineer finalises them.</p>
+      ${STD_LABELS.map(([k, name, why]) => `<div class="brow"><span><b>${name}</b><br><small>${why}</small></span><input type="number" step="any" data-std="${k}" value="${Math.round(fromM(cur[k]) * 10 ** dp) / 10 ** dp}" aria-label="${name} in ${u[1]}"> <small>${u[1]}</small></div>`).join("")}
+      <p><button type="button" class="alt" id="stdReset">Back to suggested values</button></p><p class="error" id="stdMsg" role="alert"></p>`;
+    const anchor = screen.querySelector("ol:not(.steps)"); if (!anchor) return;
+    anchor.nextElementSibling.insertAdjacentElement("afterend", d);
+    d.oninput = e => {
+      const k = e.target.dataset.std; if (!k) return; const v = toM(+e.target.value), msg = el("stdMsg");
+      msg.textContent = "";
+      if (!(v > 0)) { msg.textContent = "Type a number above 0."; return; }
+      if (k === "wallH" && v < 2.4) { msg.textContent = `A ceiling height of ${fmt(v)} is too low for people. The National Building Code asks for at least 2.75 m in living rooms.`; return; }
+      if (k === "doorH" && v < 1.8) { msg.textContent = `A door of ${fmt(v)} is too low to walk through.`; return; }
+      if (k === "bathDoorW" && v < 0.6 || k === "roomDoorW" && v < 0.7 || k === "doorW" && v < 0.8) { msg.textContent = `${fmt(v)} is too narrow for this door.`; return; }
+      if (k === "riser" && v > 0.19) { msg.textContent = `A stair step higher than 190 mm is not safe.`; return; }
+      if (k === "tread" && v < 0.25) { msg.textContent = `A stair step shallower than 250 mm is not safe.`; return; }
+      if (k === "extT" && v < 0.1) { msg.textContent = `An outer wall thinner than 100 mm will not stand safely.`; return; }
+      p.std = p.std || {}; if (Math.abs(v - base[k]) < 1e-6) delete p.std[k]; else p.std[k] = v; save();
+    };
+    el("stdReset").onclick = () => { delete p.std; save(); project(i); };
+  }
+
+  function layoutPicker(i, p) {
+    const h2 = screen.querySelector("h2"); if (!h2 || !el("ask")) return;
+    const list = PRESETS[p.type] || [], pool = ALL_ROOMS[p.type] || ALL_ROOMS[0], plot = p.length * p.width;
+    // move the old typing box into a folded section
+    const old = ["ask", "make", "std", "askMsg"].map(el);
+    const details = document.createElement("details"); details.innerHTML = "<summary><b>Or describe the rooms in words</b></summary>";
+    const askLabel = screen.querySelector('label[for="ask"]'), note = old[3].nextElementSibling;
+    [askLabel, ...old, note].forEach(n => n && details.appendChild(n));
+    h2.insertAdjacentElement("afterend", details);
+    const box = document.createElement("div");
+    box.innerHTML = `<label for="bpPre"><b>What kind of ${safe(String(TEXT.en.types[p.type] || "building").toLowerCase())}?</b> Choose a layout, and the rooms are made for you</label>
+      <select id="bpPre"><option value="">Standard layout for this building</option>${list.map((x, k) => `<option value="${k}"${p.preset === x[0] ? " selected" : ""}>${safe(x[0])}</option>`).join("")}<option value="other"${p.preset === "other" ? " selected" : ""}>Other: I will choose the rooms and how many</option></select>
+      <div id="bpCust" hidden></div><label for="bpFl">Number of floors</label><input id="bpFl" type="number" min="1" max="10" step="1" value="${p.floors || 1}" style="width:100px"><p class="note" id="bpPreNote"></p><p class="error" id="bpPreMsg" role="alert"></p>
+      <button type="button" id="bpPreGo">Make this layout</button>`;
+    h2.insertAdjacentElement("afterend", box);
+    const custom = p.customRooms || {};   // {room name: [count, area]}
+    const drawCustom = () => {
+      el("bpCust").innerHTML = pool.map(([name, area]) => { const c = custom[name] || [0, area];
+        return `<div class="brow" data-room="${safe(name)}"><span><b>${safe(name)}</b></span><button type="button" data-d="-1" aria-label="Fewer ${safe(name)}">−</button><input type="number" min="0" max="30" value="${c[0]}" aria-label="Number of ${safe(name)}"><button type="button" data-d="1" aria-label="More ${safe(name)}">+</button><input type="number" min="1" step="any" value="${c[1]}" class="ra" aria-label="Area of one ${safe(name)} in square metres" title="Area of one room, in m²"> <small>m² each</small></div>`; }).join("")
+        + `<div class="brow"><input id="bpOwnName" placeholder="Another room (name)" style="width:auto;flex:1"><input id="bpOwnArea" type="number" min="1" step="any" placeholder="m²"><button type="button" id="bpOwnAdd">Add</button></div>`;
+    };
+    const readCustom = () => { el("bpCust").querySelectorAll("[data-room]").forEach(r => { custom[r.dataset.room] = [Math.max(0, Math.round(+r.querySelector("input").value) || 0), +r.querySelector(".ra").value || 1]; }); };
+    const chosen = () => {
+      const v = el("bpPre").value;
+      if (v === "other") { readCustom(); return { list:Object.entries(custom).filter(([, c]) => c[0] > 0).map(([n, c]) => R(n, c[0], c[1])), floors:p.floors || 1, name:"other" }; }
+      if (v === "") return null;
+      const x = list[+v]; return { list:x[2], floors:x[1], name:x[0] };
+    };
+    const summary = () => {
+      el("bpCust").hidden = el("bpPre").value !== "other";
+      const c = chosen(); el("bpPreMsg").textContent = "";
+      if (!c) { el("bpPreNote").textContent = "The standard rooms for this building type will be used."; return; }
+      const rooms = expand(c.list), need = Object.values(rooms).reduce((a, b) => a + b, 0), count = Object.keys(rooms).length;
+      el("bpPreNote").innerHTML = `${count} rooms, about ${round(need)} m² of rooms${(+el("bpFl").value || 1) > 1 ? ` on each of ${el("bpFl").value} floors` : ""}. Your plot is ${round(plot)} m². Walking space (corridor) is added on top, so keep some spare area.`;
+    };
+    el("bpPre").onchange = () => { const v = el("bpPre").value; if (v !== "" && v !== "other") el("bpFl").value = list[+v][1]; summary(); };
+    el("bpFl").onchange = () => { const f = Math.max(1, Math.min(10, Math.round(+el("bpFl").value) || 1)); el("bpFl").value = f; p.floors = f; if (f === 1) delete p.floors; save(); summary(); };
+    el("bpCust").onclick = e => {
+      const b = e.target.closest("button"); if (!b) return;
+      if (b.id === "bpOwnAdd") {
+        const n = el("bpOwnName").value.trim().slice(0, 30), a = +el("bpOwnArea").value;
+        if (!n || !(a >= 1)) { el("bpPreMsg").textContent = "Type a room name and its area in m² (1 or more)."; return; }
+        readCustom(); custom[n] = [1, a]; if (!pool.some(x => x[0] === n)) pool.push([n, a]); drawCustom(); summary(); return;
+      }
+      if (b.dataset.d) { const inp = b.parentElement.querySelector("input"); inp.value = Math.max(0, Math.min(30, (+inp.value || 0) + +b.dataset.d)); summary(); }
+    };
+    el("bpCust").oninput = summary;
+    el("bpPreGo").onclick = () => {
+      const c = chosen();
+      if (!c) { delete p.rooms; delete p.custom; delete p.preset; save(); project(i); return; }
+      if (!c.list.length) { el("bpPreMsg").textContent = "Add at least one room: press + next to a room."; return; }
+      const rooms = expand(c.list), need = Object.values(rooms).reduce((a, b) => a + b, 0);
+      if (need > plot * 0.92) { el("bpPreMsg").textContent = `These rooms need about ${round(need)} m², but your plot is only ${round(plot)} m² and some of it is needed for corridors and walls. Remove some rooms or make the plot bigger.`; return; }
+      if (p.custom && !confirm("This replaces your edited blueprint with the new layout. Continue?")) return;
+      p.rooms = rooms; p.preset = el("bpPre").value === "other" ? "other" : c.name; p.floors = Math.max(1, Math.min(10, Math.round(+el("bpFl").value) || c.floors)); if (el("bpPre").value === "other") p.customRooms = custom;
+      delete p.custom; save(); project(i);
+    };
+    drawCustom(); summary();
+  }
+  const prev = project;
+  project = i => {
+    prev(i);
+    const p = data.projects[i], ol = screen.querySelector("ol");
+    if (!ol) return;
+    layoutPicker(i, p);
+    stdPanel(i, p);
+    screen.querySelector("h2").insertAdjacentHTML("afterend", unitPicker());
+    el("unitSel").onchange = e => { data.unit = e.target.value; save(); const y = scrollY; project(i); scrollTo(0, y); };
+    ol.insertAdjacentHTML("afterend", `<p><button type="button" id="bpEdit">✏️ Edit this blueprint</button> <button type="button" class="alt" id="bpMath">📐 Maths of this plan</button>${p.custom ? ' <button type="button" class="alt" id="bpReset">Back to automatic layout</button>' : ""}</p>
+      <p class="note">Gold strips are walking space (corridor, lobby, passage). You can move, resize, add or remove anything.</p>`);
+    el("bpMath").onclick = () => { mathsLab(i); scrollTo(0, 0); };
+    el("bpEdit").onclick = () => { editor(i); scrollTo(0, 0); };
+    if (el("bpReset")) el("bpReset").onclick = () => { if (confirm("Go back to the automatic layout? Your edits to this blueprint will be lost.")) { delete p.custom; save(); project(i); } };
+    // typing new rooms or choosing the standard layout replaces an edited blueprint
+    const make = el("make"), std = el("std");
+    if (make) { const m = make.onclick; make.onclick = () => {
+      const had = p.custom, old = p.rooms;
+      if (had && !confirm("This replaces your edited blueprint with a new layout. Continue?")) return;
+      delete p.custom; m(); if (had && p.rooms === old) p.custom = had;   // typed text was not understood: keep their edits
+    }; }
+    if (std) { const s = std.onclick; std.onclick = () => { if (p.custom && !confirm("This replaces your edited blueprint with the standard layout. Continue?")) return; delete p.custom; s(); }; }
+  };
+
+  function editor(i) {
+    const p = data.projects[i], L = p.length, W = p.width, big = Math.max(L, W), kindName = String(TEXT.en.types[p.type] || "");
+    const work = layoutRooms(p, L, W).map(r => ({ name:r.name, x:round(r.x), y:round(r.y), w:round(r.w), h:round(r.h), kind:r.kind || "" }));
+    let sel = -1;
+    const pad = big * 0.05, grid = big > 40 ? 5 : 1, snap = 0.1, hs = big / 45;
+    const minWalk = /hospital/i.test(kindName) ? 2.4 : /house|apartment/i.test(kindName) ? 1.0 : 1.5;
+
+    screen.innerHTML = `<h2>✏️ Edit blueprint: ${safe(p.name)}</h2>
+      <p class="note">Plot: ${fmt(L)} × ${fmt(W)} = ${fmtA(L * W)}. Drag a room to move it, or drag the small square at its corner to resize. You can also type exact numbers. Sizes are shown in the unit you pick below.</p>
+      ${unitPicker()}
+      <svg id="bpSvg" viewBox="${-pad} ${-pad} ${L + 2 * pad} ${W + 2 * pad}" aria-label="Blueprint editor"></svg>
+      <div id="bpMsg" aria-live="polite"></div><div id="bpRows"></div>
+      <p><button type="button" id="bpAdd">＋ Add room</button> <button type="button" class="alt" id="bpAddC">＋ Add corridor</button></p>
+      <p><button type="button" id="bpSave">Save blueprint</button> <button type="button" class="alt" id="bpCancel">Cancel</button></p>
+      <p class="note">Sizes are checked against general rules of thumb. The final plan must be approved by a licensed engineer or architect and your local authority.</p>`;
+    el("unitSel").onchange = e => { data.unit = e.target.value; save(); editor(i); };
+    const svg = el("bpSvg");
+
+    function check() {
+      const bad = [], warn = [];
+      work.forEach((r, a) => {
+        const n = r.name.trim() || "Room " + (a + 1);
+        if (!r.name.trim()) bad.push("Room " + (a + 1) + " has no name. Please type one.");
+        if (!(r.w > 0 && r.h > 0)) { bad.push(`${n}: width and depth must be numbers above 0.`); return; }
+        if (r.x < -0.005) bad.push(`${n} sticks out of the plot by ${fmt(-r.x)} on the left.`);
+        if (r.y < -0.005) bad.push(`${n} sticks out of the plot by ${fmt(-r.y)} at the top.`);
+        if (r.x + r.w > L + 0.005) bad.push(`${n} sticks out of the plot by ${fmt(r.x + r.w - L)} on the right (plot length is ${fmt(L)}).`);
+        if (r.y + r.h > W + 0.005) bad.push(`${n} sticks out of the plot by ${fmt(r.y + r.h - W)} at the bottom (plot width is ${fmt(W)}).`);
+        const side = Math.min(r.w, r.h), area = r.w * r.h;
+        if (r.kind === "move") {
+          if (side < 0.9) bad.push(`${n} is only ${fmt(side)} wide. A person cannot walk through less than about 0.9 m.`);
+          else if (side < minWalk) warn.push(`${n} is ${fmt(side)} wide. For this kind of building, about ${minWalk} m or more is usual for a walkway.`);
+        } else {
+          if (side < 1) bad.push(`${n} is only ${fmt(side)} on its short side. Nothing usable fits in under 1 m.`);
+          else if (/bed|living|class|ward|workspace|office|hall/i.test(r.name) && area < 9.5) warn.push(`${n} is ${round(area)} m². Main rooms are usually at least about 9.5 m² (National Building Code, habitable room).`);
+          else if (/kitchen/i.test(r.name) && area < 4.5) warn.push(`${n} is ${round(area)} m². A kitchen is usually at least about 4.5 m².`);
+          else if (/toilet|bath|wash/i.test(r.name) && area < 1.8) warn.push(`${n} is ${round(area)} m². A toilet or bath is usually at least about 1.8 m².`);
+        }
+        for (let b = a + 1; b < work.length; b++) {
+          const o = work[b], ox = Math.min(r.x + r.w, o.x + o.w) - Math.max(r.x, o.x), oy = Math.min(r.y + r.h, o.y + o.h) - Math.max(r.y, o.y);
+          if (ox > 0.02 && oy > 0.02 && ox * oy > 0.04) bad.push(`${n} and ${o.name || "Room " + (b + 1)} overlap by ${round(ox * oy)} m². Move one of them.`);
+        }
+      });
+      const used = work.reduce((s, r) => s + (r.w > 0 && r.h > 0 ? r.w * r.h : 0), 0), total = L * W;
+      if (work.length && used < total * 0.6 && !bad.length) warn.push(`The rooms cover ${round(used)} m² of ${round(total)} m² (${Math.round(used / total * 100)}%). About ${round(total - used)} m² is empty.`);
+      return { bad, warn, used, total };
+    }
+    function report() {
+      const { bad, warn, used, total } = check();
+      el("bpMsg").innerHTML = (bad.length ? `<ul class="bpbad">${bad.map(m => `<li>⛔ ${safe(m)}</li>`).join("")}</ul>` : '<p class="bpok">✔ No mistakes found.</p>')
+        + (warn.length ? `<ul class="bpwarn">${warn.map(m => `<li>⚠️ ${safe(m)}</li>`).join("")}</ul>` : "")
+        + `<p class="note">Rooms cover ${round(used)} m² of ${round(total)} m² (${total ? Math.round(used / total * 100) : 0}%).</p>`;
+      return bad;
+    }
+    function draw() {
+      svg.innerHTML = Array.from({ length: Math.floor(L / grid) + 1 }, (_, k) => `<line x1="${k * grid}" y1="0" x2="${k * grid}" y2="${W}" stroke="#eadfc6" stroke-width="${big / 600}"/>`).join("")
+        + Array.from({ length: Math.floor(W / grid) + 1 }, (_, k) => `<line x1="0" y1="${k * grid}" x2="${L}" y2="${k * grid}" stroke="#eadfc6" stroke-width="${big / 600}"/>`).join("")
+        + `<rect width="${L}" height="${W}" fill="none" stroke="#14284b" stroke-width="${big / 250}" stroke-dasharray="${big / 60}"/>`
+        + work.map((r, k) => {
+          const fs = Math.max(big / 80, Math.min(r.h * 0.3, r.w / Math.max(5, r.name.length) * 1.5, big / 28));
+          return `<g data-k="${k}"><rect x="${r.x}" y="${r.y}" width="${Math.max(r.w, 0)}" height="${Math.max(r.h, 0)}" fill="${r.kind === "move" ? "#f4e7c3" : "#dfe6f1"}" fill-opacity=".92" stroke="${k === sel ? "#b8923a" : "#14284b"}" stroke-width="${k === sel ? big / 120 : big / 300}" style="cursor:move"/>
+            <text x="${r.x + r.w / 2}" y="${r.y + r.h / 2}" font-size="${fs}" text-anchor="middle" dominant-baseline="middle" pointer-events="none">${safe(r.name)}</text>
+            <text x="${r.x + r.w / 2}" y="${r.y + r.h / 2 + fs * 1.1}" font-size="${fs * .75}" text-anchor="middle" dominant-baseline="middle" fill="#5b5440" pointer-events="none">${round(r.w)} × ${round(r.h)}</text>
+            ${k === sel ? `<rect data-size="${k}" x="${r.x + r.w - hs}" y="${r.y + r.h - hs}" width="${hs * 2}" height="${hs * 2}" fill="#b8923a" stroke="#fff" stroke-width="${big / 400}" style="cursor:nwse-resize"/>` : ""}</g>`;
+        }).join("");
+    }
+    function rows() {
+      el("bpRows").innerHTML = work.map((r, k) => `<div class="bprow${k === sel ? " sel" : ""}" data-r="${k}">
+        <div class="nm"><label>Name</label><input data-f="name" value="${safe(r.name)}" maxlength="40" aria-label="Room name"></div>
+        ${[["x", "Left"], ["y", "Top"], ["w", "Width"], ["h", "Depth"]].map(([f, n]) => `<div><label>${n} (${UNITS[curUnit()][1]})</label><input type="number" step="any" inputmode="decimal" data-f="${f}" value="${r2(fromM(r[f]))}" aria-label="${n} of ${safe(r.name)}"></div>`).join("")}
+        <button type="button" class="alt" data-del="${k}" aria-label="Remove ${safe(r.name)}">🗑</button>
+        <div class="ar" data-ar="${k}"></div></div>`).join("");
+      work.forEach((_, k) => area(k));
+    }
+    const area = k => { const r = work[k], a = el("bpRows").querySelector(`[data-ar="${k}"]`); if (a) a.textContent = `Area = ${fmt(r.w)} × ${fmt(r.h)} = ${fmtA(r.w * r.h)}${r.kind === "move" ? " (walking space)" : ""}`; };
+    const refresh = () => { draw(); report(); };
+    // typing in the boxes
+    el("bpRows").oninput = e => {
+      const row = e.target.closest("[data-r]"); if (!row || !e.target.dataset.f) return;
+      const k = +row.dataset.r, f = e.target.dataset.f;
+      work[k][f] = f === "name" ? e.target.value : (e.target.value === "" ? NaN : round(toM(+e.target.value)));
+      area(k); refresh();
+    };
+    el("bpRows").onfocusin = e => { const row = e.target.closest("[data-r]"); if (row && sel !== +row.dataset.r) { sel = +row.dataset.r; el("bpRows").querySelectorAll(".bprow").forEach(x => x.classList.toggle("sel", +x.dataset.r === sel)); draw(); } };
+    el("bpRows").onclick = e => {
+      const d = e.target.closest("[data-del]"); if (!d) return;
+      work.splice(+d.dataset.del, 1); sel = -1; rows(); refresh();
+    };
+    // dragging on the drawing
+    const at = e => { const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; return pt.matrixTransform(svg.getScreenCTM().inverse()); };
+    const sn = v => Math.round(v / snap) * snap;
+    let drag = null;
+    svg.onpointerdown = e => {
+      const g = e.target.closest("[data-k]"); if (!g) { sel = -1; draw(); return; }
+      const k = +g.dataset.k, pt = at(e), r = work[k];
+      sel = k; drag = { k, size:!!e.target.dataset.size, dx:pt.x - r.x, dy:pt.y - r.y };
+      svg.setPointerCapture(e.pointerId); draw();
+      el("bpRows").querySelectorAll(".bprow").forEach(x => x.classList.toggle("sel", +x.dataset.r === sel));
+    };
+    svg.onpointermove = e => {
+      if (!drag) return;
+      const pt = at(e), r = work[drag.k];
+      if (drag.size) { r.w = round(Math.max(0.5, Math.min(L - r.x, sn(pt.x - r.x)))); r.h = round(Math.max(0.5, Math.min(W - r.y, sn(pt.y - r.y)))); }
+      else { r.x = round(Math.max(0, Math.min(L - r.w, sn(pt.x - drag.dx)))); r.y = round(Math.max(0, Math.min(W - r.h, sn(pt.y - drag.dy)))); }
+      el("bpRows").querySelectorAll(`[data-r="${drag.k}"] input[data-f]`).forEach(inp => { if (inp.dataset.f !== "name") inp.value = r2(fromM(r[inp.dataset.f])); });
+      area(drag.k); refresh();
+    };
+    svg.onpointerup = svg.onpointercancel = () => { drag = null; };
+    // adding
+    const free = (w, h) => {
+      for (let y = 0; y + h <= W + 0.001; y += 0.5) for (let x = 0; x + w <= L + 0.001; x += 0.5)
+        if (!work.some(o => Math.min(x + w, o.x + o.w) - Math.max(x, o.x) > 0.02 && Math.min(y + h, o.y + o.h) - Math.max(y, o.y) > 0.02)) return [x, y];
+      return [0, 0];
+    };
+    const add = move => {
+      const w = move ? Math.min(L, Math.max(3, L / 2)) : Math.min(3, L), h = move ? Math.max(minWalk, 1.2) : Math.min(3, W), [x, y] = free(w, h);
+      work.push({ name:move ? "Corridor" : "New room", x, y, w:round(w), h:round(h), kind:move ? "move" : "" });
+      sel = work.length - 1; rows(); refresh();
+      const row = el("bpRows").lastElementChild; if (row) row.scrollIntoView({ block:"nearest" });
+    };
+    el("bpAdd").onclick = () => add(false); el("bpAddC").onclick = () => add(true);
+    el("bpCancel").onclick = () => { project(i); scrollTo(0, 0); };
+    el("bpSave").onclick = () => {
+      const bad = report();
+      if (bad.length) { el("bpMsg").scrollIntoView({ block:"center" }); return; }
+      if (!work.length) { el("bpMsg").innerHTML = '<p class="bpbad">⛔ Add at least one room before saving.</p>'; return; }
+      p.custom = work.map(r => ({ name:r.name.trim(), x:round(r.x), y:round(r.y), w:round(r.w), h:round(r.h), kind:r.kind })); save();
+      log("evProject", p.name + ": blueprint edited");
+      project(i); scrollTo(0, 0);
+    };
+    rows(); refresh();
+  }
 })();
 
 </script>
@@ -1281,7 +2058,7 @@ const INSTEAD = { "Sand":{ "M-sand":1 }, "Bricks":{ "Fly ash bricks":1, "AAC blo
   "Floor tiles":{ "Granite":1, "Marble":1, "Kota stone":1, "Wooden flooring":1, "Vinyl flooring":1 } };
 const haveOf = (p, m) => (p.qty[m] || 0) + Object.entries(INSTEAD[m] || {}).reduce((sum, [other, f]) => sum + (p.qty[other] || 0) * f, 0);
 function shortages(p) {
-  const area = p.length * p.width, temple = p.type === 4, short = [];
+  const area = p.length * p.width * (p.floors || 1), temple = p.type === 4, short = [];
   for (const m of DEFAULTS[p.type]) {
     const have = haveOf(p, m);
     // materials without a thumb rule (and temples) only need to be present
@@ -1391,7 +2168,7 @@ function efficiency(p) {
   const full = project;   // the old long page, used as the source for each step
 
   function wizard(i) {
-    const p = data.projects[i], step = p.step || 0, lang = data.lang || "en", names = NAMES[lang], nav = NAV[lang];
+    const p = data.projects[i], step = p.step || 0, lang = data.lang || "en", names = (window.STEPS||{})[lang] || NAMES[lang] || NAMES.en, nav = (window.NAVS||{})[lang] || NAV[lang] || NAV.en;
     const go = n => { p.step = n; save(); wizard(i); scrollTo(0, 0); };
     full(i);
     const buttons = $("p3d").parentNode;
@@ -1403,11 +2180,12 @@ function efficiency(p) {
       if (step === 1) { showMinimums(p); tidyMaterials(p);  }
     } else if (step === 2) {
       screen.innerHTML = `<h2>${safe(p.name)}</h2><h2>${t().final}</h2>${p.belowMin ? '<p class="error">⚠️ This list is below the rough minimum quantities.</p>' + efficiency(p) : ""}
-        <table><tr><th>${t().item}</th><th>${t().qty}</th><th>${t().unit}</th></tr>${(p.confirmed || []).map(([m, q]) => `<tr><td>${safe(m)}</td><td>${q}</td><td>${unitFor(m)}</td></tr>`).join("")}</table>
+        <div style="overflow-x:auto"><table><tr><th>${t().item}</th><th>${t().qty}</th><th>${t().unit}</th><th>Size</th><th>Cost per unit</th><th>Total</th></tr>${(p.confirmed || []).map(([m, q]) => `<tr><td>${safe(m)}</td><td>${q}</td><td>${unitFor(m)}</td><td>${safe(specOf(p, m))}</td><td>${(p.cost || {})[m] ? cur(p) + money(p.cost[m]) : "-"}</td><td>${(p.cost || {})[m] ? cur(p) + money(costOf(p, m, q)) : "-"}</td></tr>`).join("")}
+        <tr><th colspan="5">Total cost of this list</th><th>${cur(p)}${money((p.confirmed || []).reduce((a, [m, q]) => a + costOf(p, m, q), 0))}</th></tr></table></div><p class="note">Costs are the prices you typed. Add or change prices in the Materials step.</p>
         ${p.confirmed && p.confirmed.length ? '<button type="button" class="alt" id="dl">Download list</button>' : `<p class="error">${t().none}</p>`}`;
       if ($("dl")) $("dl").onclick = () => {
         const cell = v => { v = String(v); if (/^[=+\-@]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
-        const csv = [[t().item, t().qty, t().unit], ...p.confirmed.map(([m, q]) => [m, q, unitFor(m)])].map(r => r.map(cell).join(",")).join("\r\n");
+        const csv = [[t().item, t().qty, t().unit, "Size", "Cost per unit", "Total"], ...p.confirmed.map(([m, q]) => [m, q, unitFor(m), specOf(p, m), (p.cost || {})[m] || "", costOf(p, m, q) || ""]), ["Total cost", "", "", "", "", p.confirmed.reduce((a, [m, q]) => a + costOf(p, m, q), 0)]].map(r => r.map(cell).join(",")).join("\r\n");
         const a = document.createElement("a");
         a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type:"text/csv" })); a.download = "materials.csv"; a.click();
       };
@@ -1421,7 +2199,7 @@ function efficiency(p) {
       };
     } else if (step === 4) $("pIn").click();
     else {
-      screen.innerHTML = `<h2>🎉 ${safe(p.name)} is saved</h2><p>${t().types[p.type]}: ${p.length} × ${p.width} m, ${(p.length * p.width).toFixed(2)} m²</p>
+      screen.innerHTML = `<h2>🎉 ${safe(p.name)} is saved</h2><p>${t().types[p.type]}: ${fmt(p.length)} × ${fmt(p.width)}, ${fmtA(p.length * p.width)}${p.floors > 1 ? ", " + p.floors + " floors" : ""}</p>
         <p>Materials in your list: <b>${(p.confirmed || []).length}</b></p><p class="note">${t().outline}</p>
         <button type="button" class="alt" id="rate">Rate and suggest</button>`;
       $("rate").onclick = () => { review(); scrollTo(0, 0); };
@@ -1447,7 +2225,7 @@ function efficiency(p) {
     screen.querySelectorAll(".row").forEach(r => {
       const input = r.querySelector("input"), m = input && input.getAttribute("aria-label").replace(t().qty + " ", "");
       if (!m || !DEFAULTS[p.type].includes(m)) return;
-      const need = p.type !== 4 && PER_M2[m] ? Math.ceil(PER_M2[m] * p.length * p.width) : 0;
+      const need = p.type !== 4 && PER_M2[m] ? Math.ceil(PER_M2[m] * p.length * p.width * (p.floors || 1)) : 0;
       r.querySelector("span").insertAdjacentHTML("beforeend", `<br><small>Minimum: ${need ? need + " " + unitFor(m) : "add at least some"}</small> <small class="error"></small>`);
       rows[m] = r.querySelector(".error");
     });
@@ -1483,7 +2261,7 @@ function efficiency(p) {
   newProject = () => {
     oldNew();
     const form = $("f"), submit = form.onsubmit;
-    form.querySelector("button").textContent = NAV[data.lang || "en"][1];
+    form.querySelector("button").textContent = ((window.NAVS||{})[data.lang] || NAV[data.lang] || NAV.en)[1];
     form.onsubmit = e => {
       const before = data.projects.length;
       submit(e);
@@ -1526,8 +2304,8 @@ function efficiency(p) {
   }
 
   building3d = function (i) {
-    const p = data.projects[i], L = p.length, W = p.width, H = 3, T = .18;
-    const rooms = split(Object.entries(ROOMS[p.type]), 0, 0, L, W);
+    const p = data.projects[i], L = p.length, W = p.width, S = stdOf(p), H = S.wallH, TE = S.extT, TI = S.intT, T = TE, nF = p.floors || 1;
+    const rooms = layoutRooms(p, L, W);
     const step = Math.max(1.2, Math.max(L,W)/24);
     const FLOOR = ["#d9bf94","#cfd6dc","#e6c9b5","#d3ddc4","#ddd3e2","#eadfb9"];
     screen.innerHTML = `<h2>${safe(p.name)}: 3D design</h2>
@@ -1549,30 +2327,82 @@ function efficiency(p) {
         for (let a = 0; a < nx; a++) for (let b = 0; b < nz; b++)
           out.push({ ground:1, color:shade(base, (a+b)%2 ? .93 : 1), p:[[x+a*r.w/nx,.01,z+b*r.h/nz],[x+(a+1)*r.w/nx,.01,z+b*r.h/nz],[x+(a+1)*r.w/nx,.01,z+(b+1)*r.h/nz],[x+a*r.w/nx,.01,z+(b+1)*r.h/nz]] });
         const wall = (wx, wz, len, alongX, outer) => {
+          const T = outer ? TE : TI;
           const put = (s, y, l, hh, color, t = T) => { if (hh <= 0 || l <= 0) return; alongX ? box(out, wx+s, y, wz+(T-t)/2, l, hh, t, color, step) : box(out, wx+(T-t)/2, y, wz+s, t, hh, l, color, step); };
-          const paint = outer ? "#e7d3ac" : "#f1e9da", door = Math.min(1.1, len*.4), start = (len-door)/2;
+          const paint = outer ? "#e7d3ac" : "#f1e9da", door = Math.min(outer ? S.doorW : /toilet|bath|wash/i.test(r.name) ? S.bathDoorW : S.roomDoorW, len*.4), start = (len-door)/2;
           for (const s of [0, start+door]) {
-            const side = start, win = Math.min(1.2, side*.6);
+            const side = start, win = Math.min(S.windowW, side*.6), sill = S.windowSill, top = Math.min(sill + S.windowH, h);
             if (outer && side > 1) {
               const gap = (side-win)/2;
-              put(s, 0, gap, h, paint); put(s+gap+win, 0, gap, h, paint); put(s+gap, 0, win, Math.min(.9,h), paint);
-              put(s+gap, .9, win, Math.min(2.1,h)-.9, "#8ecae6", .05); put(s+gap+win/2-.03, .9, .06, Math.min(2.1,h)-.9, "#5a3d28", .09);
-              put(s+gap, 2.1, win, h-2.1, paint);
+              put(s, 0, gap, h, paint); put(s+gap+win, 0, gap, h, paint); put(s+gap, 0, win, Math.min(sill,h), paint);
+              put(s+gap, sill, win, top-sill, "#8ecae6", .05); put(s+gap+win/2-.03, sill, .06, top-sill, "#5a3d28", .09);
+              put(s+gap, top, win, h-top, paint);
             } else put(s, 0, side, h, paint);
           }
-          put(start, 0, .07, Math.min(2.2,h), "#6b4429"); put(start+door-.07, 0, .07, Math.min(2.2,h), "#6b4429");
-          put(start, 2.2, door, h-2.2, paint);
+          put(start, 0, .07, Math.min(S.doorH,h), "#6b4429"); put(start+door-.07, 0, .07, Math.min(S.doorH,h), "#6b4429");
+          put(start, S.doorH, door, h-S.doorH, paint);
         };
         wall(x, z, r.w, true, r.y < .01); wall(x, z, r.h, false, r.x < .01);
-        if (r.x+r.w > L-.01) wall(x+r.w-T, z, r.h, false, true);
-        if (r.y+r.h > W-.01) wall(x, z+r.h-T, r.w, true, true);
+        if (r.x+r.w > L-.01) wall(x+r.w-TE, z, r.h, false, true);
+        if (r.y+r.h > W-.01) wall(x, z+r.h-TE, r.w, true, true);
         if (look !== "roof") furnish(out, r.name, x, z, r.w, r.h);
       });
-      if (look === "roof") {
-        cube(out, 0, H, 0, L+.6, .25, W+.6, "#c9c2b4", step);
-        for (const z of [-W/2-.25, W/2+.25]) cube(out, 0, H+.25, z, L+.6, .8, .12, "#a8553c", step);
-        for (const x of [-L/2-.25, L/2+.25]) cube(out, x, H+.25, 0, .12, .8, W+.4, "#a8553c", step);
-        cyl(out, L/3, H+.25, W/4, Math.min(1, W/8), 1.3, "#374151", 12);
+      const top = H * nF, isTemple = p.type === 4, kind = String(TEXT.en.types[p.type] || "");
+      // upper floors: outside only (they repeat the ground floor)
+      if (nF > 1 && look !== "cut") for (let f = 1; f < nF; f++) {
+        const y = f * H;
+        cube(out, 0, y - S.slab, 0, L + .3, S.slab, W + .3, "#c9c2b4", step);
+        for (const z of [-W/2, W/2]) box(out, -L/2, y, z - TE/2, L, H - S.slab, TE, "#e7d3ac", step);
+        for (const x of [-L/2, L/2]) box(out, x - TE/2, y, -W/2, TE, H - S.slab, W, "#e7d3ac", step);
+        for (const z of [-W/2 - .03, W/2 + .03]) for (let x = -L/2 + 1.5; x < L/2 - 1; x += 3) { box(out, x, y + S.windowSill, z - .03, S.windowW, S.windowH, .06, "#8ecae6", step); }
+        for (const x of [-L/2 - .03, L/2 + .03]) for (let z = -W/2 + 1.5; z < W/2 - 1; z += 3) { box(out, x - .03, y + S.windowSill, z, .06, S.windowH, S.windowW, "#8ecae6", step); }
+        if (/apartment/i.test(kind)) for (let x = -L/2 + 2; x < L/2 - 1; x += 4) { cube(out, x, y - .1, -W/2 - .7, 2.2, .12, 1.4, "#cfc7b6", step); cube(out, x, y, -W/2 - 1.3, 2.2, 1, .05, "#9aa5ad", step); }
+      }
+      if (look === "roof" && isTemple) {
+        // stepped roofs over the halls and a tower (shikhara) over the sanctum
+        rooms.forEach(r => {
+          const cx = r.x + r.w / 2 - L / 2, cz = r.y + r.h / 2 - W / 2;
+          if (r.kind === "move") return;
+          if (/garbha/i.test(r.name)) {
+            let w = r.w * 1.02, d = r.h * 1.02, y = H;
+            for (let k = 0; k < 8; k++) { cube(out, cx, y, cz, w, .8, d, k % 2 ? "#c98f6b" : "#d9a87f", step); y += .8; w *= .8; d *= .8; }
+            lathe(out, cx, y, cz, [[w * .6, 0], [w * .75, .15], [w * .6, .3], [w * .4, .4], [0, .45]], "#d9a87f", 12); cone(out, cx, y + .4, cz, .12, .6, "#d4a72c", 8);
+          } else {
+            let w = r.w + .4, d = r.h + .4, y = H;
+            for (let k = 0; k < 3; k++) { cube(out, cx, y, cz, w, .5, d, k % 2 ? "#c98f6b" : "#d9a87f", step); y += .5; w *= .72; d *= .72; }
+          }
+        });
+        cyl(out, 0, 0, -W/2 - 3, .08, 6, "#c9972b", 8);     // flag pole (dhwajastambha)
+        // compound wall with a gate
+        const gx = L/2 + 3, gz = W/2 + 3;
+        for (const z of [-gz, gz]) cube(out, 0, 0, z, gx * 2, 1.3, .3, "#d8c59f", step);
+        for (const x of [-gx, gx]) cube(out, x, 0, 0, .3, 1.3, gz * 2, "#d8c59f", step);
+      } else if (look === "roof") {
+        const house = /house/i.test(kind) && nF < 3;
+        if (house) {
+          const R = Math.min(W, L) / 4, y = top;
+          cube(out, 0, y - .01, 0, L + .6, .2, W + .6, "#c9c2b4", step);
+          quad(out, [-L/2 - .4, y + .2, -W/2 - .5], [L/2 + .4, y + .2, -W/2 - .5], [L/2 + .4, y + .2 + R, 0], [-L/2 - .4, y + .2 + R, 0], "#a8553c", step);
+          quad(out, [-L/2 - .4, y + .2 + R, 0], [L/2 + .4, y + .2 + R, 0], [L/2 + .4, y + .2, W/2 + .5], [-L/2 - .4, y + .2, W/2 + .5], "#92452f", step);
+          out.push({ p:[[-L/2 - .3, y + .2, -W/2 - .4], [-L/2 - .3, y + .2 + R, 0], [-L/2 - .3, y + .2, W/2 + .4]], color:"#e7d3ac" }); out.push({ p:[[L/2 + .3, y + .2, -W/2 - .4], [L/2 + .3, y + .2, W/2 + .4], [L/2 + .3, y + .2 + R, 0]], color:"#e7d3ac" });
+        } else {
+          cube(out, 0, top, 0, L+.6, .25, W+.6, "#c9c2b4", step);
+          for (const z of [-W/2-.25, W/2+.25]) cube(out, 0, top+.25, z, L+.6, S.parapet - .2, .12, "#a8553c", step);
+          for (const x of [-L/2-.25, L/2+.25]) cube(out, x, top+.25, 0, .12, S.parapet - .2, W+.4, "#a8553c", step);
+          cyl(out, L/3, top+.25, W/4, Math.min(1, W/8), 1.3, "#374151", 12);   // water tank
+        }
+      }
+      // features that make each kind of building look like itself
+      if (look !== "cut") {
+        const fz = -W/2;
+        const portico = (n, wide) => { const pw = Math.min(L * .6, wide); for (let k = 0; k < n; k++) cyl(out, -pw/2 + k * pw / (n - 1), 0, fz - 1.4, .22, H, "#efe9dc", 10); cube(out, 0, H, fz - .8, pw + .6, .25, 2.2, "#c9c2b4", step); for (let k = 0; k < 3; k++) cube(out, 0, k * .17, fz - 2 - k * .3, pw + .6, .17, .5, "#cfc7b6", step); };
+        if (/hospital/i.test(kind)) { portico(4, 8); cube(out, 0, H - 1.4, fz - .06, 1.5, 1.5, .1, "#fff", step); cube(out, 0, H - 1.4 + .2, fz - .13, .35, 1.1, .05, "#c62828", step); cube(out, 0, H - 1.4 + .55, fz - .13, 1.1, .35, .05, "#c62828", step); }
+        else if (/school|college/i.test(kind)) { portico(4, 6); const fx = -L/2 - 1.8; cyl(out, fx, 0, fz - 1, .06, 7, "#9a9a9a", 6); [["#ff9933", 6.65], ["#ffffff", 6.4], ["#138808", 6.15]].forEach(([c, y]) => cube(out, fx + .6, y, fz - 1, 1.1, .25, .03, c, step)); cube(out, 0, H - .8, fz - .08, Math.min(L * .5, 7), .6, .1, "#14284b", step); }
+        else if (/library|community/i.test(kind)) portico(6, 9);
+        else if (/shopping/i.test(kind)) { ["#c62828", "#1565c0", "#2e7d32", "#f9a825", "#6a1b9a"].forEach((c, k) => { for (let x = -L/2 + 2; x < L/2 - 1; x += 3.6) cube(out, x, H - .9, fz - .1 - (k ? 0 : 0), 2.6, .7, .1, ["#c62828", "#1565c0", "#2e7d32", "#f9a825", "#6a1b9a"][Math.floor((x + L/2) / 3.6) % 5], step); }); }
+        else if (/restaurant/i.test(kind)) for (let x = -L/2 + .5, k = 0; x < L/2 - 1; x += 1.2, k++) cube(out, x, H - .7, fz - .8, 1.2, .08, 1.6, k % 2 ? "#ffffff" : "#c62828", step);
+        else if (/hotel/i.test(kind)) { for (const x of [-3, 3]) cyl(out, x, 0, fz - 3.5, .25, H, "#efe9dc", 10); cube(out, 0, H, fz - 2, 7.2, .25, 3.4, "#c9c2b4", step); cube(out, 0, H - .9, fz - .08, 4, .6, .1, "#8a5a2a", step); }
+        else if (/office/i.test(kind)) { cube(out, 0, 0, fz - .03, Math.min(L * .6, 8), H - .3, .05, "#8ecae6", step); cube(out, 0, H, fz - .9, Math.min(L * .6, 8), .2, 1.8, "#5a6470", step); }
       }
       for (const x of [-L*.68, L*.68]) for (const z of [-W*.6, 0, W*.6]) { cyl(out, x, 0, z, .18, 1.4, "#7a5235", 6); lathe(out, x, 1.2, z, [[.5,0],[1.1,.7],[.8,1.7],[0,2.3]], "#3f7d46", 9); }
       if (redraw) redraw();
@@ -1591,6 +2421,15 @@ function efficiency(p) {
   const ENGINEER = " This is general advice; a qualified engineer must confirm it for your building.";
   // [keywords, question, answer]
   const QA = [
+    // maths, units, costs, layouts
+    ["maths math mathematics vedic sulba vastu ancient principle","What mathematics does the app use?","Open 📐 Maths of ancient architecture on Home (or press 📐 Maths of this plan inside a project). It shows Sulba Sutra geometry (right angles, √2, circle and square), the Vastu Purusha Mandala grid, proportions, hasta and angula measures, door proportion, equal-area shapes, Aya-Vyaya remainders, a self-similar temple tower, the shanku method and famous temples, all calculated from your plot."],
+    ["unit units feet foot inch inches centimetre cm mm metre convert","Can I use feet and inches?","Yes. In the new project form and on the blueprint, use the Measure in box to choose metres, centimetres, millimetres, feet or inches. Feet also show feet and inches."],
+    ["cost price rate total money rupee currency","How do I get the total cost?","In the Materials step, type the price of one unit next to each material. The total is worked out as you type and shown in the material list. You can change the currency symbol."],
+    ["bag size cement brick size dimension","What size is a cement bag or a brick?","Suggested sizes are shown under each material: cement 50 kg bag, modular brick 190 × 90 × 90 mm, AAC block 600 × 200 × 200 mm, tile 600 × 600 mm. You can change any of them."],
+    ["wall thickness height door window stair standard","What wall, door and height sizes are suggested?","On the Blueprint step open Wall, door and height details. Typical values: ceiling 3.0 m (at least 2.75 m), outer wall 230 mm, inner wall 115 mm, door 1.0 × 2.1 m, window 1.2 × 1.2 m. You can change them, and your engineer must confirm them."],
+    ["duplex triplex bhk bedroom school classroom layout dropdown rooms","How do I choose rooms like 2 BHK or classrooms?","On the Blueprint step choose a layout from the list (for example 2 BHK, duplex, 12 classroom school). Choose Other to pick each room and how many. You can also edit the blueprint afterwards."],
+    ["edit blueprint move room corridor passage","Can I edit the blueprint?","Yes. Press Edit this blueprint. Drag rooms, drag the corner square to resize, add rooms or corridors, or type exact sizes. Mistakes are explained before you can save."],
+    ["language hindi tamil telugu malayalam marathi bengali","Which languages are there?","English, Hindi, Kannada, Tamil, Telugu, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia, Assamese, Urdu, Nepali, Spanish, French, German, Portuguese, Arabic, Chinese, Japanese and Russian. The main screens are translated and some screens show English."],
     // using the website
     ["start begin use how website","How do I start?","Press Create new project, enter a name, building type and size, then follow Next through each step."],
     ["create new project make","How do I create a project?","On Home, press Create new project, fill the form and press Next."],
@@ -1635,6 +2474,7 @@ function efficiency(p) {
     ["temple design shikhara mandapa garbhagriha","How is a temple planned?","A temple has a sanctum (garbhagriha), a hall (mandapa) and a tower (shikhara or vimana), often set on a square grid called a mandala."],
     ["convert feet metre meter inch yard","How do I convert units?","1 m = 3.281 ft, 1 ft = 0.3048 m, 1 m² = 10.764 sq ft. You can also type, for example, 'convert 12 feet'."],
     ["thank thanks ok okay hello hi hey","Hello","Hello! Ask me anything about this website or planning a building."],
+    ["contact email mail support human person reach team owner call","How can I contact the team?","Email us at sthapatya1001@gmail.com and we will help you."],
     // building advice
     ["plan before construction first steps","What should I plan before building?","Confirm land documents and boundaries, test the soil, set a budget, hire a qualified professional, and get approvals before work starts." ],
     ["approval permit permission sanction","Do I need approval?","Usually yes. Check with your local municipal or panchayat authority before starting."],
@@ -1664,7 +2504,8 @@ function efficiency(p) {
   const box = document.getElementById("helpBox");
   box.style.width = "min(370px,92vw)";
   box.innerHTML = `<b>Sthapatya help</b><div id="log" aria-live="polite" style="height:260px;overflow:auto;margin:8px 0"></div><div id="chips"></div>
-    <form id="helpForm"><input id="helpQ" required maxlength="500" placeholder="Type your question" aria-label="Your question" enterkeyhint="send" autocomplete="off" style="font-size:16px"><button>Send</button></form>`;
+    <form id="helpForm"><input id="helpQ" required maxlength="500" placeholder="Type your question" aria-label="Your question" enterkeyhint="send" autocomplete="off" style="font-size:16px"><button>Send</button></form>
+    <p style="font-size:13px;margin:8px 0 0">Need a person? Email <a href="mailto:sthapatya1001@gmail.com">sthapatya1001@gmail.com</a></p>`;
   const logBox = document.getElementById("log"), chips = document.getElementById("chips");
   function say(text, mine) {
     const m = document.createElement("div");
@@ -1726,12 +2567,328 @@ function efficiency(p) {
     if (calc) return say(calc);
     const found = matches(q);
     if (found.length) { say(found[0].item[2]); suggest(found.slice(1, 4).map(m => m.item)); return; }
-    say("I don't have a ready answer for that. Here are some related topics. If it is about safety, loads or legal rules, please ask a qualified engineer. I can also pass your question to the website team.");
+    say("I don't have a ready answer for that. Here are some related topics. If it is about safety, loads or legal rules, please ask a qualified engineer. You can also email sthapatya1001@gmail.com, or I can pass your question to the website team.");
     const send = document.createElement("button");
     send.type = "button"; send.className = "alt"; send.textContent = "📨 Send my question to the team"; send.style.cssText = "font-size:12px;padding:5px 8px;margin:3px";
     send.onclick = () => { data.feedback = [{ when:Date.now(), stars:0, text:"", suggestion:"Help question: " + q.slice(0, 300) }, ...(data.feedback || [])].slice(0, 50); save(); send.remove(); say("Thank you. Your question was saved for the team."); };
     suggest([QA[0], QA[21], QA[32], QA[19]]); chips.appendChild(send);
   };
+})();
+
+</script>
+<script>
+// Maths Lab: mathematical principles of ancient Indian architecture (Vedic, Sulba Sutra, Vastu, temple building) applied to a modern building plan.
+// Every number is calculated from the plot the person enters. Statements about old texts are kept to what is well documented.
+(() => {
+  const $ = id => document.getElementById(id);
+  const PHI = (1 + Math.sqrt(5)) / 2, R2 = Math.sqrt(2);
+  const f = (v, d = 3) => (Math.round(v * 10 ** d) / 10 ** d).toString();
+  const HASTA = 0.4572;   // 1 hasta (cubit) = 24 angula = about 45.7 cm. Old texts vary a little.
+
+  /* ---------- the principles, each with a calculator that uses the plot ---------- */
+  const PRINCIPLES = [
+    { id:"pyth", icon:"📐", name:"Setting out right angles", src:"Baudhayana Sulba Sutra (Vedic geometry for building fire altars, about 800 to 500 BCE)",
+      idea:"The Sulba Sutras list rectangles whose sides and diagonal are whole numbers: 3-4-5, 5-12-13, 8-15-17, 7-24-25 and 12-35-37. Cords were used to mark a perfect right angle on the ground.",
+      modern:"Builders still use the 3-4-5 rule to check that a foundation corner is square, and compare the two diagonals of a rectangle.",
+      calc:(L, W) => { const D = Math.hypot(L, W), s = Math.min(L, W) / 4;
+        return `<p>For your plot ${fmt(L)} × ${fmt(W)}:</p><ul><li>Both diagonals must be equal: √(${f(L, 2)}² + ${f(W, 2)}²) = <b>${fmt(D)}</b>. If they differ by more than a few millimetres, the corner is not square.</li>
+        <li>Corner check with a rope: mark ${fmt(3 * s)} on one side and ${fmt(4 * s)} on the other. The distance between the two marks must be exactly <b>${fmt(5 * s)}</b> (3-4-5 scaled by ${f(s, 3)}).</li>
+        <li>Other whole-number triples from the Sulba Sutras: (5, 12, 13), (8, 15, 17), (7, 24, 25), (12, 35, 37). Multiply all three numbers by the same factor.</li></ul>`; } },
+    { id:"sqrt2", icon:"√2", name:"The diagonal of a square", src:"Baudhayana Sulba Sutra 1.61 (the value of √2)",
+      idea:"The Sulba Sutras give √2 as 1 + 1/3 + 1/(3×4) − 1/(3×4×34). This equals 1.4142157, which is right to five decimal places.",
+      modern:"Diagonal bracing, square rooms and tiles laid diagonally all need √2. The old value is accurate to about 0.00015%.",
+      calc:(L, W) => { const a = Math.min(L, W), s = 1 + 1 / 3 + 1 / 12 - 1 / 408, ex = a * R2, sd = a * s;
+        return `<p>Sulba value = 1 + 1/3 + 1/12 − 1/408 = <b>${f(s, 7)}</b>. Exact √2 = ${f(R2, 7)}. Error = ${f((s - R2) / R2 * 100, 5)} %.</p>
+        <p>A square room of side ${fmt(a)}: diagonal by the Sulba value = <b>${fmt(sd)}</b>, exact = ${fmt(ex)}. The difference is ${f(Math.abs(sd - ex) * 1000, 3)} mm.</p>`; } },
+    { id:"circle", icon:"◯", name:"Circle and square", src:"Baudhayana Sulba Sutra 2.9 (circling the square)",
+      idea:"To make a circle from a square, take half the diagonal. One third of the part of it that sticks out beyond the side is added to the rest. That gives the radius: r = a/2 + (a/6)(√2 − 1).",
+      modern:"Round water tanks, domes, round rooms and circular stairs are often planned from a square grid. This is a quick way to estimate their size.",
+      calc:(L, W) => { const a = Math.min(L, W), r = a / 2 + a / 6 * (R2 - 1), area = Math.PI * r * r;
+        return `<p>Square of side ${fmt(a)} (area ${fmtA(a * a)}):</p><ul><li>Radius by the Sulba rule = <b>${fmt(r)}</b>, diameter ${fmt(2 * r)}.</li><li>Circle area = ${fmtA(area)}. This is ${f(area / (a * a) * 100, 2)} % of the square, so the rule is about ${f(Math.abs(area / (a * a) - 1) * 100, 1)} % off.</li>
+        <li>For exactly equal area, the radius would be ${fmt(a / Math.sqrt(Math.PI))}.</li></ul>`; } },
+    { id:"vastu", icon:"▦", name:"Vastu Purusha Mandala grid", src:"Vastu Shastra texts such as the Mayamata and Manasara",
+      idea:"A site is divided into a square grid of equal parts (padas). The 64-pada grid (8 × 8, Manduka) and the 81-pada grid (9 × 9, Paramasayika) are the most common. The middle is the Brahmasthana, kept open or sacred.",
+      modern:"This is a modular grid. Modern designers use a structural grid in the same way: equal bays, columns at the grid lines, and a courtyard or open core in the middle.",
+      calc:(L, W) => { const out = [8, 9].map(n => `<li>${n} × ${n} = ${n * n} padas: each pada is <b>${fmt(L / n)} × ${fmt(W / n)}</b> (${fmtA(L * W / n / n)}). Centre (Brahmasthana): ${n === 8 ? "the middle 2 × 2 = 4 padas" : "the middle 3 × 3 = 9 padas"} = ${fmtA(L * W * (n === 8 ? 4 : 9) / n / n)}.</li>`).join("");
+        const n = 9, c = 3, cell = 18, sv = Array.from({ length:n * n }, (_, k) => { const x = k % n, y = Math.floor(k / n), mid = x >= 3 && x < 6 && y >= 3 && y < 6; return `<rect x="${x * cell}" y="${y * cell}" width="${cell}" height="${cell}" fill="${mid ? "#d4a72c" : "#f4e7c3"}" stroke="#14284b" stroke-width=".6"/>`; }).join("");
+        return `<ul>${out}</ul><svg viewBox="0 0 ${n * cell} ${n * cell}" style="max-width:220px" aria-label="9 by 9 grid with the centre highlighted">${sv}</svg><p class="note">Gold = Brahmasthana in the 81-pada grid.</p>`; } },
+    { id:"ratio", icon:"▭", name:"Proportions of the plan", src:"Mayamata, Manasara and other Shilpa texts, and modern analysis of temples",
+      idea:"Texts describe plans as a square or as rectangles whose length is a simple fraction more than the width, up to twice the width. The golden ratio (1.618) is often found when temples are analysed today, but the old texts themselves give simple fractions, so measure before you claim it.",
+      modern:"Proportion decides how a room feels and how much structure it needs. Square or near-square rooms use less wall for the same area.",
+      calc:(L, W) => { const a = Math.max(L, W), b = Math.min(L, W), r = a / b, known = [["1 : 1 (square)", 1], ["5 : 4", 1.25], ["4 : 3", 4 / 3], ["3 : 2", 1.5], ["1 : √2 (A4 paper)", R2], ["1 : φ (golden)", PHI], ["2 : 1", 2]];
+        const near = known.map(([n, v]) => [n, v, Math.abs(r - v) / v * 100]).sort((x, y) => x[2] - y[2])[0];
+        return `<p>Your plot is ${fmt(a)} × ${fmt(b)}, so length ÷ width = <b>${f(r, 3)}</b>. Closest classic ratio: <b>${near[0]}</b> (${f(near[1], 3)}), off by ${f(near[2], 1)} %.</p>
+        <ul><li>To make the plot exactly golden, keep length ${fmt(a)} and set width = ${fmt(a / PHI)}.</li><li>To make it exactly 1 : √2, set width = ${fmt(a / R2)}.</li><li>Perimeter ${fmt(2 * (a + b))} for area ${fmtA(a * b)}. A square of the same area would have a perimeter of ${fmt(4 * Math.sqrt(a * b))}, so the nearer to a square, the less wall.</li></ul>`; } },
+    { id:"units", icon:"📏", name:"Hasta and angula: the traditional measures", src:"Vedic and Shilpa texts",
+      idea:"Old texts measure buildings in the hasta (cubit, about 45.7 cm) and its 24 parts, the angula (about 1.9 cm). Because the same module is used everywhere, all parts of a building fit together.",
+      modern:"This is modular coordination: choose one basic module (for example 300 mm or 600 mm) so that doors, tiles, blocks and rooms fit without cutting. Less cutting means less waste.",
+      calc:(L, W) => `<p>1 hasta = 24 angula ≈ ${f(HASTA * 100, 1)} cm (old texts differ a little).</p><ul><li>Length ${fmt(L)} = <b>${f(L / HASTA, 2)} hasta</b> = ${f(L / HASTA * 24, 1)} angula.</li><li>Width ${fmt(W)} = <b>${f(W / HASTA, 2)} hasta</b> = ${f(W / HASTA * 24, 1)} angula.</li>
+        <li>With a 600 mm module, your plot is ${f(L / 0.6, 2)} × ${f(W / 0.6, 2)} modules. Round to whole modules (${Math.round(L / 0.6) * 0.6} m × ${Math.round(W / 0.6) * 0.6} m) so that 600 × 600 mm tiles need no cutting.</li></ul>` },
+    { id:"door", icon:"🚪", name:"Door proportion", src:"Brihat Samhita of Varahamihira (6th century CE), and other Vastu texts",
+      idea:"Texts on doors describe a height about twice the width. Different texts give slightly different fractions.",
+      modern:"Today's standard door is about 1.0 × 2.1 m, almost the same shape.",
+      calc:() => `<p>Your door sizes from the wall and door panel (you can change them in the Blueprint step): see the 3D view.</p><ul><li>A door 1.0 m wide at a 2 : 1 ratio would be 2.0 m high. The usual modern door is 2.1 m, a ratio of 2.1 : 1.</li></ul>` },
+    { id:"altar", icon:"🔥", name:"Same area, different shape", src:"Sulba Sutras: fire altar (agnichayana) building",
+      idea:"Vedic altars had to keep exactly the same area while changing shape, for example from a square to a rectangle or a circle. A falcon-shaped altar (shyenachiti) was built from rectangles, squares and triangles of bricks with the same total area.",
+      modern:"Area-preserving shapes help when a plot is re-shaped, a room is re-planned, or the same floor area is fitted into a different footprint.",
+      calc:(L, W) => { const A = L * W, tries = [1, 1.25, 1.5, 2].map(r => `<li>Ratio 1 : ${r}: ${fmt(Math.sqrt(A / r))} × ${fmt(Math.sqrt(A / r) * r)}</li>`).join("");
+        return `<p>Your plot area is ${fmtA(A)}. Rectangles with the same area:</p><ul>${tries}<li>A circle: radius ${fmt(Math.sqrt(A / Math.PI))}</li></ul>`; } },
+    { id:"aya", icon:"🧮", name:"Aya-Vyaya: calculation with remainders", src:"Traditional Vastu texts (Ayadi calculations). A tradition, not an engineering rule.",
+      idea:"Some texts check a building's measurements by dividing a number made from the size by a fixed number and looking at the remainder (modulo arithmetic). Texts differ on the exact rule, so this is shown as a thinking exercise.",
+      modern:"This is computational thinking: take an input, apply a rule, check the output. The same idea is used in checksums and error checking. It has no effect on safety or strength.",
+      calc:(L, W) => { const P = Math.round(2 * (L + W) / HASTA), aya = (P * 8) % 12, vyaya = (P * 9) % 10;
+        return `<p>Perimeter ${fmt(2 * (L + W))} ≈ <b>${P} hasta</b> (whole number).</p><ul><li>One commonly quoted form: Aya = (${P} × 8) mod 12 = <b>${aya}</b>; Vyaya = (${P} × 9) mod 10 = <b>${vyaya}</b>.</li><li>The tradition prefers Aya greater than Vyaya: ${aya > vyaya ? "yes here" : "not here"}. If it is not, the usual advice is to change the size slightly and calculate again.</li></ul>`; } }
+  ];
+
+  /* ---------- famous temples ---------- */
+  const TEMPLES = [
+    { name:"Virupaksha Temple, Pattadakal (Bagalkot)", facts:"Built by Queen Loka Mahadevi after King Vikramaditya II's wars with the Pallavas (he reigned 733 to 746 CE). Dravida style. The tower (vimana) has three storeys topped by a four-sided amalaka and a kalasha. A square sanctum with a walkway round it, a large pillared hall (mandapa) with three porches, and a separate Nandi pavilion to the east. Originally 32 small shrines stood along the compound wall.",
+      math:["Square sanctum (ratio 1 : 1) inside a larger square walkway: squares inside squares.","Each storey of the tower repeats the same small shrine shapes at a smaller size. You can measure the ratio of one storey to the next with the picture tool below.","Mirror symmetry about the east-west axis that joins the Nandi pavilion, hall and sanctum.","A repeating grid of pillars in the hall: equal bays."] },
+    { name:"Papanatha Temple, Pattadakal (Bagalkot)", facts:"Stands south of the Virupaksha temple. Its tower is of the northern (rekha nagara) type, with a carved front projection (sukanasa). It is the largest temple in the compound built in that style. Later the hall was made larger and the Nandi pavilion became part of an enclosed walkway.",
+      math:["The northern tower rises in a smooth curve. Its profile can be traced and fitted to a parabola or circle arc.","The plan has stepped projections (ratha) on each face, a square with offsets, repeated up the tower.","Mixing northern and southern styles at one site shows the same square geometry under different roofs."] },
+    { name:"Sangameshwara Temple, Pattadakal (Bagalkot)", facts:"Built in 720 CE by Vijayaditya and first called Vijayeshwara. It has a sanctum with a lingam, small shrines on both sides of the passage (antarala) and a Nandi on a small platform to the east. The tower has two tiers topped by a four-sided amalaka and kalasha.",
+      math:["A straight line of sanctum, passage, hall and Nandi: a single axis of symmetry.","Two tiers that get smaller: a geometric progression."] },
+    { name:"Durga Temple, Aihole (Bagalkot)", facts:"A Chalukya temple of about the 7th to 8th century CE with an apsidal plan: a rectangle with one rounded end, and a pillared walkway running round it.",
+      math:["The plan is a rectangle plus a half circle. Use the calculator below to find its area.","The walkway round the sanctum is a ring of equal bays."], apse:true },
+    { name:"Sharana Basaveshwara Temple (Kalaburagi)", facts:"A large temple complex in Kalaburagi (Gulbarga), with a lake beside it. The sanctum (garbha gudi) holds the samadhi (tomb) of Sharana Basaveshwara at its centre. I could not find reliable measured dimensions, so none are given here.",
+      math:["A sanctum at the centre of the site is the same idea as the Brahmasthana in the Vastu grid.","To study its geometry, take a front-on photo and use the picture tool below. Measure the width of the gateway, the height of the tower, and the bays, then compare the ratios."] },
+    { name:"Brihadeeswara Temple, Thanjavur", facts:"Chola temple of about 1010 CE. Its tower (vimana) is about 66 m (about 216 ft) high, in 13 storeys, and is topped by a single large stone capstone.",
+      math:["Each storey is smaller than the one below it (geometric progression).","The sanctum and tower are centred on a square plan, with the Vastu grid as the planning method."] },
+    { name:"Kandariya Mahadeva Temple, Khajuraho", facts:"Nagara temple of about 1030 CE. The main tower is surrounded by many small towers (about 84), each a small copy of the whole.",
+      math:["Self-similarity: small towers copy the big one. This is a fractal pattern. Try the tower below.","Counting the small towers is a counting and series problem."] },
+    { name:"Sun Temple, Konark", facts:"13th century CE temple built as a giant chariot with 24 carved wheels (12 pairs). Each wheel has 8 main spokes.",
+      math:["The wheels can be used as sundials: the shadow of the rim on the spokes shows the time (a geometry and angle problem).","24 wheels, 8 spokes: the 360° circle divided into 8 parts of 45° (and each part again divided by the small spokes)."] }
+  ];
+
+  const apse = (b, l) => b * (l - b / 2) + Math.PI * b * b / 8;
+
+  /* ---------- screens ---------- */
+  mathsLab = function (idx) {
+    const projects = data.projects.filter(p => !p.state), plots = projects.map(p => `<option value="${data.projects.indexOf(p)}">${safe(p.name)} (${fmt(p.length)} × ${fmt(p.width)})</option>`).join("");
+    if (idx === undefined || idx === null || !data.projects[idx]) idx = data.projects.findIndex(p => !p.state);
+    const start = data.projects[idx];
+    screen.innerHTML = `<h2>📐 Maths of ancient architecture</h2>
+      <p>Mathematical principles from the Vedas, the Sulba Sutras, the Vastu and Shilpa texts and famous temples, applied to a <b>modern</b> building plan. Pick a project or type a plot, then open each principle.</p>
+      <label for="mlProj">Use the plot of</label><select id="mlProj"><option value="">Type my own plot</option>${plots}</select>
+      <div id="mlIn" style="display:flex;gap:8px;flex-wrap:wrap"><div style="flex:1;min-width:120px"><label for="mlL">Length (${UNITS[curUnit()][1]})</label><input id="mlL" type="number" step="any" min="0"></div><div style="flex:1;min-width:120px"><label for="mlW">Width (${UNITS[curUnit()][1]})</label><input id="mlW" type="number" step="any" min="0"></div></div>
+      <p><label for="mlU" style="display:inline">📏 Measure in </label><select id="mlU" style="width:auto;display:inline">${Object.entries(UNITS).map(([k, v]) => `<option value="${k}"${k === curUnit() ? " selected" : ""}>${v[0]} (${v[1]})</option>`).join("")}</select></p>
+      <div id="mlOut"></div>
+      <h2>🏛 Famous temples and their mathematics</h2><div id="mlTemples"></div>
+      <h2>🌀 Computational thinking: a self-similar tower</h2><div id="mlFractal"></div>
+      <h2>🧭 Finding east and west with a stick (Shanku)</h2><div id="mlShanku"></div>
+      <h2>🖼 Measure a picture of a building</h2><div id="mlPic"></div>
+      <p class="note">Sources include the Shulba Sutras (Baudhayana), Vastu Shastra texts and the temple descriptions at <a href="https://www.worldhistory.org/article/899/the-temples-of-pattadakal/" target="_blank" rel="noopener">World History Encyclopedia</a>. Old texts differ in details. "Vedic Mathematics" mental-maths tricks popularised in 1965 are modern, not from the Vedas, so they are not used here. This tool is for study. It is not a structural design.</p>`;
+    const [ll, ww] = start ? [start.length, start.width] : [12, 9];
+    if (start) $("mlProj").value = String(idx);
+    const fill = (L, W) => { $("mlL").value = r2(fromM(L)); $("mlW").value = r2(fromM(W)); };
+    fill(ll, ww);
+    const draw = () => {
+      const L = toM(+$("mlL").value), W = toM(+$("mlW").value);
+      if (!(L > 0 && W > 0)) { $("mlOut").innerHTML = '<p class="error">Type a length and a width above 0.</p>'; return; }
+      $("mlOut").innerHTML = PRINCIPLES.map(p => `<details data-id="${p.id}"><summary><b>${p.icon} ${p.name}</b></summary><p><b>Ancient idea</b> <small>(${p.src})</small><br>${p.idea}</p><p><b>Modern use</b><br>${p.modern}</p><div class="calc">${p.calc(L, W)}</div></details>`).join("");
+    };
+    draw();
+    $("mlProj").onchange = () => { const q = data.projects[+$("mlProj").value]; if (q) fill(q.length, q.width); draw(); };
+    $("mlL").oninput = $("mlW").oninput = draw;
+    $("mlU").onchange = () => { const L = toM(+$("mlL").value), W = toM(+$("mlW").value); data.unit = $("mlU").value; save(); mathsLab(+$("mlProj").value || undefined); fill(L, W); draw(); };
+    // temples
+    $("mlTemples").innerHTML = TEMPLES.map((t, k) => `<details><summary><b>${t.name}</b></summary><p>${t.facts}</p><p><b>Mathematics you can find</b></p><ul>${t.math.map(m => `<li>${m}</li>`).join("")}</ul>
+      ${t.apse ? `<p><b>Apse area calculator</b> (rectangle with a half-circle end): width <input id="apB" type="number" step="any" value="${r2(fromM(10))}" style="width:90px"> length <input id="apL" type="number" step="any" value="${r2(fromM(20))}" style="width:90px"> (${UNITS[curUnit()][1]})<br><span id="apOut"></span></p>` : ""}</details>`).join("")
+      + '<p class="note">Facts about the temples are summarised from published descriptions. Exact measurements of any building should be taken from a survey.</p>';
+    const apOut = () => { if (!$("apB")) return; const b = toM(+$("apB").value), l = toM(+$("apL").value); $("apOut").textContent = b > 0 && l > b / 2 ? `Area = b × (l − b/2) + πb²/8 = ${fmtA(apse(b, l))}. Perimeter of the walls = ${fmt(2 * (l - b / 2) + b + Math.PI * b / 2)}.` : "Length must be more than half the width."; };
+    if ($("apB")) { $("apB").oninput = $("apL").oninput = apOut; apOut(); }
+    fractal(); shanku(); pic();
+    back(() => dashboard());
+  };
+
+  function fractal() {
+    $("mlFractal").innerHTML = `<p>Temples like Kandariya Mahadeva have small towers that copy the main tower. In maths this is <b>self-similarity</b> and is made by <b>recursion</b>: a rule that uses itself.</p>
+      <label for="frD">Levels of copying: <b id="frDv">2</b></label><input id="frD" type="range" min="0" max="3" value="2"><label for="frS">Size of each small copy compared with its parent: <b id="frSv">0.40</b></label><input id="frS" type="range" min="0.2" max="0.5" step="0.05" value="0.4">
+      <canvas id="frC" width="640" height="380" style="width:100%;background:#fffdf7;border:1.5px solid #b8923a;border-radius:12px"></canvas><div id="frO"></div>`;
+    const cv = $("frC"), g = cv.getContext("2d");
+    const count = d => d === 0 ? 1 : 1 + 6 * count(d - 1);
+    const tower = (x, y, w, d, s) => {
+      // tiers get narrower going up
+      const tiers = 5, th = w * .28; let cw = w;
+      for (let k = 0; k < tiers; k++) {
+        g.fillStyle = k % 2 ? "#c98f6b" : "#d9a87f"; g.strokeStyle = "#7a4b2a"; g.lineWidth = Math.max(.5, w / 80);
+        g.fillRect(x - cw / 2, y - (k + 1) * th, cw, th); g.strokeRect(x - cw / 2, y - (k + 1) * th, cw, th);
+        if (d > 0 && k < 3) { for (const sd of [-1, 1]) tower(x + sd * (cw / 2 + w * s * .5), y - k * th, w * s, d - 1, s); }
+        cw *= .78;
+      }
+      g.fillStyle = "#d4a72c"; g.beginPath(); g.moveTo(x - cw / 2, y - tiers * th); g.lineTo(x + cw / 2, y - tiers * th); g.lineTo(x, y - tiers * th - w * .3); g.closePath(); g.fill();
+    };
+    const go = () => {
+      const d = +$("frD").value, s = +$("frS").value; $("frDv").textContent = d; $("frSv").textContent = s.toFixed(2);
+      g.clearRect(0, 0, cv.width, cv.height); tower(cv.width / 2, cv.height - 10, 150, d, s);
+      const n = count(d), dim = Math.log(7) / Math.log(1 / s);
+      $("frO").innerHTML = `<p>Towers drawn: <b>${n}</b>. Each tower has 6 children, so N(level) = 1 + 6 × N(level − 1).</p><p>Scale factor s = ${s.toFixed(2)} gives a similarity dimension D = ln(7) ÷ ln(1/s) = <b>${dim.toFixed(2)}</b>. (A line has dimension 1 and a filled plane 2.) This simple model counts the main tower plus 6 children, so it is a teaching model, not the exact count of any real temple.</p>`;
+    };
+    $("frD").oninput = $("frS").oninput = go; go();
+  }
+
+  function shanku() {
+    $("mlShanku").innerHTML = `<p>Vedic builders found east and west with a vertical stick (shanku) and a circle drawn around it. This works anywhere, without a compass.</p>
+      <ol><li>Push a straight stick upright into flat ground. Check it with a plumb line.</li><li>In the morning, mark the tip of its shadow. Draw a circle on the ground with the stick as centre and the shadow as radius.</li><li>In the afternoon, mark where the tip of the shadow touches the circle again.</li><li>The line joining the two marks runs <b>east-west</b> (first mark is west, second is east). The line at right angles to it is north-south (use the 3-4-5 rule).</li></ol>
+      <p><b>Why it works:</b> the sun is at the same height when the shadow is the same length, so the two points are mirror images about the north-south line. This is a geometry fact about circles and symmetry.</p>
+      <p><b>Modern use:</b> orient a building to the sun: long sides facing north-south reduce heat from the low east and west sun in India.</p>`;
+  }
+
+  function pic() {
+    $("mlPic").innerHTML = `<p>Add a photo of any building, temple or monument. The picture stays on your device. You mark points, and the app works out the real lengths and ratios and compares them with classic ratios. <b>It does not guess</b>: it uses the points you mark. Use a front-on photo taken from far away, because a photo taken at an angle distorts lengths.</p>
+      <input id="pcF" type="file" accept="image/*" aria-label="Choose a picture">
+      <div id="pcTools" hidden><p><button type="button" data-t="scale">1. Set scale</button> <button type="button" class="alt" data-t="measure">2. Measure</button> <button type="button" class="alt" data-t="clear">Clear marks</button></p>
+        <p class="note" id="pcHelp">Click two points of a length you know (a door height, a column spacing, a person). Then type its real length.</p>
+        <p><label style="display:inline"><input type="checkbox" id="pcG"> Golden lines</label> <label style="display:inline"><input type="checkbox" id="pcQ"> Square grid</label> <label style="display:inline"><input type="checkbox" id="pcM"> Mirror test</label></p>
+        <label for="pcA">Mirror line position</label><input id="pcA" type="range" min="10" max="90" value="50"></div>
+      <canvas id="pcC" style="width:100%;border:1.5px solid #b8923a;border-radius:12px;touch-action:none" hidden></canvas><div id="pcO"></div>`;
+    let img = null, tool = "scale", pts = [], scale = 0, meas = [];
+    const cv = $("pcC"), g = cv.getContext("2d");
+    const KNOWN = [["1 : 1", 1], ["5 : 4", 1.25], ["4 : 3", 4 / 3], ["3 : 2", 1.5], ["√2 : 1", R2], ["φ (golden) : 1", PHI], ["√3 : 1", Math.sqrt(3)], ["2 : 1", 2], ["3 : 1", 3]];
+    const draw = () => {
+      if (!img) return; g.clearRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
+      const w = cv.width, h = cv.height;
+      if ($("pcM").checked) { const ax = w * $("pcA").value / 100; g.save(); g.globalAlpha = .5; g.translate(ax * 2, 0); g.scale(-1, 1); g.drawImage(img, 0, 0, w, h); g.restore(); g.strokeStyle = "#e53935"; g.lineWidth = 2; g.beginPath(); g.moveTo(ax, 0); g.lineTo(ax, h); g.stroke(); }
+      g.strokeStyle = "rgba(212,167,44,.95)"; g.lineWidth = 2;
+      if ($("pcG").checked) for (const t of [1 - 1 / PHI, 1 / PHI]) { g.beginPath(); g.moveTo(w * t, 0); g.lineTo(w * t, h); g.moveTo(0, h * t); g.lineTo(w, h * t); g.stroke(); }
+      if ($("pcQ").checked) { g.strokeStyle = "rgba(20,40,75,.6)"; g.lineWidth = 1; for (let k = 1; k < 8; k++) { g.beginPath(); g.moveTo(w * k / 8, 0); g.lineTo(w * k / 8, h); g.moveTo(0, h * k / 8); g.lineTo(w, h * k / 8); g.stroke(); } }
+      const seg = (a, b, c, label) => { g.strokeStyle = c; g.fillStyle = c; g.lineWidth = 3; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); for (const q of [a, b]) { g.beginPath(); g.arc(q[0], q[1], 5, 0, 7); g.fill(); } g.font = "bold 18px sans-serif"; g.fillStyle = "#fff"; g.strokeStyle = "#000"; g.lineWidth = 3; g.strokeText(label, (a[0] + b[0]) / 2 + 6, (a[1] + b[1]) / 2 - 6); g.fillText(label, (a[0] + b[0]) / 2 + 6, (a[1] + b[1]) / 2 - 6); };
+      if (scale) seg(scale.a, scale.b, "#2e7d32", "scale");
+      meas.forEach((m, k) => seg(m.a, m.b, "#1565c0", String.fromCharCode(65 + k)));
+      if (pts.length === 1) { g.fillStyle = "#e53935"; g.beginPath(); g.arc(pts[0][0], pts[0][1], 5, 0, 7); g.fill(); }
+    };
+    const report = () => {
+      if (!scale) { $("pcO").innerHTML = ""; return; }
+      const rows = meas.map((m, k) => `<li><b>${String.fromCharCode(65 + k)}</b>: ${fmt(m.len)}</li>`).join("");
+      let rat = "";
+      for (let a = 0; a < meas.length; a++) for (let b = a + 1; b < meas.length; b++) {
+        const hi = Math.max(meas[a].len, meas[b].len), lo = Math.min(meas[a].len, meas[b].len), r = hi / lo, best = KNOWN.map(([n, v]) => [n, v, Math.abs(r - v) / v * 100]).sort((x, y) => x[2] - y[2])[0];
+        rat += `<li>${String.fromCharCode(65 + a)} and ${String.fromCharCode(65 + b)}: ratio <b>${f(r, 3)}</b>. Closest: ${best[0]} (${f(best[1], 3)}), off by ${f(best[2], 1)} %${best[2] < 3 ? " ✓ close match" : best[2] < 8 ? " (rough match)" : " (no clear match)"}</li>`;
+      }
+      $("pcO").innerHTML = `<p><b>Your measurements</b> (using the scale you set)</p><ul>${rows || "<li>Nothing measured yet. Press 2. Measure and click two points.</li>"}</ul>${rat ? `<p><b>Ratios</b></p><ul>${rat}</ul><p class="note">A ratio is a "match" only if it is close and you measured carefully. Photo angle, lens and your clicking all add error of a few per cent.</p>` : ""}`;
+    };
+    $("pcF").onchange = e => {
+      const file = e.target.files[0]; if (!file) return;
+      if (!/^image\//.test(file.type) || file.size > 15e6) { $("pcO").innerHTML = '<p class="error">Please choose a picture smaller than 15 MB.</p>'; return; }
+      const url = URL.createObjectURL(file), im = new Image();
+      im.onload = () => { const k = Math.min(1, 900 / im.width); cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k); img = im; cv.hidden = false; $("pcTools").hidden = false; pts = []; scale = 0; meas = []; tool = "scale"; draw(); report(); URL.revokeObjectURL(url); };
+      im.onerror = () => { $("pcO").innerHTML = '<p class="error">That file could not be opened as a picture.</p>'; };
+      im.src = url;
+    };
+    $("mlPic").querySelectorAll("[data-t]").forEach(b => b.onclick = () => {
+      if (b.dataset.t === "clear") { pts = []; scale = 0; meas = []; tool = "scale"; } else { tool = b.dataset.t; pts = []; }
+      $("mlPic").querySelectorAll("[data-t]").forEach(x => x.className = x.dataset.t === tool ? "" : "alt");
+      $("pcHelp").textContent = tool === "scale" ? "Click two points of a length you know (a door height, a column spacing, a person). Then type its real length." : "Click the start and the end of the part you want to measure. Do this for several parts.";
+      draw(); report();
+    });
+    cv.onpointerdown = e => {
+      if (!img) return; const r = cv.getBoundingClientRect(), q = [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height];
+      pts.push(q);
+      if (pts.length === 2) {
+        const px = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
+        if (px < 3) { pts = []; return; }
+        if (tool === "scale") {
+          const ans = prompt(`How long is that line in real life? (in ${UNITS[curUnit()][1]})`); const real = toM(+ans);
+          if (ans && real > 0) { scale = { a:pts[0], b:pts[1], mPerPx:real / px }; tool = "measure"; $("mlPic").querySelectorAll("[data-t]").forEach(x => x.className = x.dataset.t === tool ? "" : "alt"); $("pcHelp").textContent = "Now click the start and end of parts to measure."; }
+        } else if (scale && meas.length < 12) meas.push({ a:pts[0], b:pts[1], len:px * scale.mPerPx });
+        else if (!scale) alert("First set the scale (step 1).");
+        pts = [];
+      }
+      draw(); report();
+    };
+    ["pcG", "pcQ", "pcM", "pcA"].forEach(id => $(id).oninput = draw);
+  }
+
+  // Maths Lab is the first thing on the home screen and has a button on every project
+  const home = dashboard;
+  dashboard = function (view) {
+    home(view);
+    if (view) return;   // only on the main home list
+    const tv = $("tv");
+    if (tv && !$("ml")) { tv.insertAdjacentHTML("beforebegin", '<button type="button" id="ml">📐 Maths of ancient architecture</button>'); $("ml").onclick = () => { mathsLab(); scrollTo(0, 0); }; }
+  };
+  TEXT.en.intro = "Plan your building with the mathematics of ancient Indian architecture: Vedic geometry, Vastu grids and temple proportions, applied to modern construction. Free for everyone.";
+})();
+
+</script>
+<script>
+// More languages. Each language is one list, always in the same order (see ORDER below).
+// To fix a word, change it here and upload the website again. Screens not translated yet show English.
+(() => {
+  const ORDER = "hero intro start soon profile name company role next thanks dash empty create pname type length width save back remove sure".split(" ");
+  // after ORDER come: 5 roles, 12 building types, 6 step names, 4 buttons (Back, Next, Home, Finish)
+  const L = {
+    ta:["தமிழ்",["பண்டைய அறிவு. நவீன கட்டுமானம்.","கட்டுவதற்கு முன் உங்கள் கட்டிடத்தைத் திட்டமிடுங்கள். அனைவருக்கும் இலவசம்.","விருந்தினராகத் தொடங்குங்கள்","விருந்தினராக, உங்கள் விவரங்கள் இந்த உலாவியில் மட்டுமே இருக்கும்.","உங்களைப் பற்றி கூறுங்கள்","உங்கள் பெயர்","நிறுவனம் அல்லது கல்லூரி (விருப்பம்)","உங்கள் பணி","தொடர்க","இணைந்ததற்கு நன்றி","உங்கள் திட்டங்கள்","இன்னும் திட்டங்கள் இல்லை.","புதிய திட்டத்தை உருவாக்குக","திட்டத்தின் பெயர்","என்ன கட்டுகிறீர்கள்?","நீளம் (மீட்டர்)","அகலம் (மீட்டர்)","திட்டத்தைச் சேமி","பின்","நீக்கு","இந்தத் திட்டத்தை நீக்கவா?"],
+      ["சிவில் பொறியாளர்","கட்டிடக் கலைஞர்","மாணவர்","ஒப்பந்ததாரர்","கட்டுமான ஆர்வலர்"],["வீடு","பள்ளி","மருத்துவமனை","அலுவலகம்","கோவில்","அடுக்குமாடி கட்டிடம்","வணிக வளாகம்","ஹோட்டல்","நூலகம்","உணவகம்","சமூக கூடம்","கல்லூரி"],
+      ["வரைபடம்","பொருட்கள்","பொருள் பட்டியல்","3D வடிவமைப்பு","உள்அலங்காரம்","முடிவு"],["← பின்","அடுத்து →","முகப்பு","முடி ✓"]],
+    te:["తెలుగు",["ప్రాచీన జ్ఞానం. ఆధునిక నిర్మాణం.","కట్టే ముందు మీ భవనాన్ని ప్లాన్ చేయండి. అందరికీ ఉచితం.","అతిథిగా ప్రారంభించండి","అతిథిగా, మీ వివరాలు ఈ బ్రౌజర్‌లో మాత్రమే ఉంటాయి.","మీ గురించి చెప్పండి","మీ పేరు","కంపెనీ లేదా కళాశాల (ఐచ్ఛికం)","మీ పాత్ర","కొనసాగించండి","చేరినందుకు ధన్యవాదాలు","మీ ప్రాజెక్టులు","ఇంకా ప్రాజెక్టులు లేవు.","కొత్త ప్రాజెక్టు సృష్టించండి","ప్రాజెక్టు పేరు","మీరు ఏమి నిర్మిస్తున్నారు?","పొడవు (మీటర్లు)","వెడల్పు (మీటర్లు)","ప్రాజెక్టు సేవ్ చేయండి","వెనుకకు","తొలగించు","ఈ ప్రాజెక్టును తొలగించాలా?"],
+      ["సివిల్ ఇంజనీర్","ఆర్కిటెక్ట్","విద్యార్థి","కాంట్రాక్టర్","నిర్మాణ ఆసక్తిపరుడు"],["ఇల్లు","పాఠశాల","ఆసుపత్రి","కార్యాలయం","ఆలయం","అపార్ట్‌మెంట్","షాపింగ్ కాంప్లెక్స్","హోటల్","గ్రంథాలయం","రెస్టారెంట్","కమ్యూనిటీ హాల్","కళాశాల"],
+      ["నక్షా","సామగ్రి","సామగ్రి జాబితా","3D డిజైన్","ఇంటీరియర్స్","ముగింపు"],["← వెనుకకు","తరువాత →","హోమ్","ముగించు ✓"]],
+    ml:["മലയാളം",["പുരാതന അറിവ്. ആധുനിക നിർമ്മാണം.","കെട്ടിടം പണിയുന്നതിന് മുമ്പ് ആസൂത്രണം ചെയ്യൂ. എല്ലാവർക്കും സൗജന്യം.","അതിഥിയായി തുടങ്ങൂ","അതിഥിയായാൽ നിങ്ങളുടെ വിവരങ്ങൾ ഈ ബ്രൗസറിൽ മാത്രം നിൽക്കും.","നിങ്ങളെക്കുറിച്ച് പറയൂ","നിങ്ങളുടെ പേര്","കമ്പനി അല്ലെങ്കിൽ കോളേജ് (ഐച്ഛികം)","നിങ്ങളുടെ റോൾ","തുടരുക","ചേർന്നതിന് നന്ദി","നിങ്ങളുടെ പ്രോജക്ടുകൾ","ഇതുവരെ പ്രോജക്ടുകളില്ല.","പുതിയ പ്രോജക്ട് ഉണ്ടാക്കൂ","പ്രോജക്ടിന്റെ പേര്","എന്താണ് നിർമ്മിക്കുന്നത്?","നീളം (മീറ്റർ)","വീതി (മീറ്റർ)","പ്രോജക്ട് സേവ് ചെയ്യൂ","തിരികെ","ഇല്ലാതാക്കുക","ഈ പ്രോജക്ട് ഇല്ലാതാക്കട്ടെ?"],
+      ["സിവിൽ എഞ്ചിനീയർ","ആർക്കിടെക്റ്റ്","വിദ്യാർത്ഥി","കരാറുകാരൻ","നിർമ്മാണ തൽപരൻ"],["വീട്","സ്കൂൾ","ആശുപത്രി","ഓഫീസ്","ക്ഷേത്രം","അപ്പാർട്ട്മെന്റ്","ഷോപ്പിംഗ് കോംപ്ലക്സ്","ഹോട്ടൽ","ലൈബ്രറി","റെസ്റ്റോറന്റ്","കമ്മ്യൂണിറ്റി ഹാൾ","കോളേജ്"],
+      ["പ്ലാൻ","സാമഗ്രികൾ","സാമഗ്രി പട്ടിക","3D ഡിസൈൻ","ഇന്റീരിയർ","പൂർത്തി"],["← തിരികെ","അടുത്തത് →","ഹോം","പൂർത്തിയാക്കുക ✓"]],
+    mr:["मराठी",["प्राचीन ज्ञान. आधुनिक बांधकाम.","बांधण्यापूर्वी तुमच्या इमारतीचे नियोजन करा. सर्वांसाठी मोफत.","पाहुणा म्हणून सुरू करा","पाहुणा म्हणून, तुमचा तपशील फक्त या ब्राउझरमध्ये राहतो.","तुमच्याबद्दल सांगा","तुमचे नाव","कंपनी किंवा महाविद्यालय (ऐच्छिक)","तुमची भूमिका","पुढे जा","सहभागी झाल्याबद्दल धन्यवाद","तुमचे प्रकल्प","अजून कोणताही प्रकल्प नाही.","नवीन प्रकल्प तयार करा","प्रकल्पाचे नाव","तुम्ही काय बांधत आहात?","लांबी (मीटर)","रुंदी (मीटर)","प्रकल्प जतन करा","मागे","हटवा","हा प्रकल्प हटवायचा?"],
+      ["स्थापत्य अभियंता","वास्तुविशारद","विद्यार्थी","कंत्राटदार","बांधकाम प्रेमी"],["घर","शाळा","रुग्णालय","कार्यालय","मंदिर","अपार्टमेंट","शॉपिंग कॉम्प्लेक्स","हॉटेल","ग्रंथालय","रेस्टॉरंट","समाज मंदिर","महाविद्यालय"],
+      ["आराखडा","साहित्य","साहित्य यादी","3D रचना","अंतर्गत सजावट","समाप्त"],["← मागे","पुढे →","मुख्यपृष्ठ","समाप्त ✓"]],
+    bn:["বাংলা",["প্রাচীন জ্ঞান। আধুনিক নির্মাণ।","নির্মাণের আগে আপনার ভবনের পরিকল্পনা করুন। সবার জন্য বিনামূল্যে।","অতিথি হিসেবে শুরু করুন","অতিথি হিসেবে আপনার তথ্য শুধু এই ব্রাউজারেই থাকবে।","আপনার সম্পর্কে বলুন","আপনার নাম","কোম্পানি বা কলেজ (ঐচ্ছিক)","আপনার ভূমিকা","এগিয়ে যান","যোগ দেওয়ার জন্য ধন্যবাদ","আপনার প্রকল্প","এখনও কোনো প্রকল্প নেই।","নতুন প্রকল্প তৈরি করুন","প্রকল্পের নাম","আপনি কী বানাচ্ছেন?","দৈর্ঘ্য (মিটার)","প্রস্থ (মিটার)","প্রকল্প সংরক্ষণ করুন","পিছনে","মুছুন","এই প্রকল্প মুছবেন?"],
+      ["সিভিল ইঞ্জিনিয়ার","স্থপতি","শিক্ষার্থী","ঠিকাদার","নির্মাণ অনুরাগী"],["বাড়ি","স্কুল","হাসপাতাল","অফিস","মন্দির","অ্যাপার্টমেন্ট","শপিং কমপ্লেক্স","হোটেল","গ্রন্থাগার","রেস্তোরাঁ","কমিউনিটি হল","কলেজ"],
+      ["নকশা","উপকরণ","উপকরণের তালিকা","3D নকশা","অন্দরসজ্জা","সমাপ্তি"],["← পিছনে","পরের →","হোম","শেষ ✓"]],
+    gu:["ગુજરાતી",["પ્રાચીન જ્ઞાન. આધુનિક બાંધકામ.","બાંધતા પહેલાં તમારી ઇમારતનું આયોજન કરો. બધા માટે મફત.","મહેમાન તરીકે શરૂ કરો","મહેમાન તરીકે તમારી વિગતો ફક્ત આ બ્રાઉઝરમાં રહે છે.","તમારા વિશે જણાવો","તમારું નામ","કંપની અથવા કોલેજ (વૈકલ્પિક)","તમારી ભૂમિકા","આગળ વધો","જોડાવા બદલ આભાર","તમારા પ્રોજેક્ટ","હજુ કોઈ પ્રોજેક્ટ નથી.","નવો પ્રોજેક્ટ બનાવો","પ્રોજેક્ટનું નામ","તમે શું બનાવી રહ્યા છો?","લંબાઈ (મીટર)","પહોળાઈ (મીટર)","પ્રોજેક્ટ સાચવો","પાછા","કાઢી નાખો","આ પ્રોજેક્ટ કાઢી નાખવો?"],
+      ["સિવિલ એન્જિનિયર","આર્કિટેક્ટ","વિદ્યાર્થી","કોન્ટ્રાક્ટર","બાંધકામ પ્રેમી"],["ઘર","શાળા","હોસ્પિટલ","ઓફિસ","મંદિર","એપાર્ટમેન્ટ","શોપિંગ કોમ્પ્લેક્સ","હોટેલ","પુસ્તકાલય","રેસ્ટોરન્ટ","કોમ્યુનિટી હોલ","કોલેજ"],
+      ["નકશો","સામગ્રી","સામગ્રી યાદી","3D ડિઝાઇન","ઇન્ટિરિયર","સમાપ્ત"],["← પાછા","આગળ →","હોમ","પૂર્ણ ✓"]],
+    pa:["ਪੰਜਾਬੀ",["ਪ੍ਰਾਚੀਨ ਗਿਆਨ। ਆਧੁਨਿਕ ਉਸਾਰੀ।","ਬਣਾਉਣ ਤੋਂ ਪਹਿਲਾਂ ਆਪਣੀ ਇਮਾਰਤ ਦੀ ਯੋਜਨਾ ਬਣਾਓ। ਸਭ ਲਈ ਮੁਫ਼ਤ।","ਮਹਿਮਾਨ ਵਜੋਂ ਸ਼ੁਰੂ ਕਰੋ","ਮਹਿਮਾਨ ਵਜੋਂ ਤੁਹਾਡੇ ਵੇਰਵੇ ਸਿਰਫ਼ ਇਸ ਬ੍ਰਾਊਜ਼ਰ ਵਿੱਚ ਰਹਿੰਦੇ ਹਨ।","ਸਾਨੂੰ ਆਪਣੇ ਬਾਰੇ ਦੱਸੋ","ਤੁਹਾਡਾ ਨਾਮ","ਕੰਪਨੀ ਜਾਂ ਕਾਲਜ (ਵਿਕਲਪਿਕ)","ਤੁਹਾਡੀ ਭੂਮਿਕਾ","ਅੱਗੇ ਵਧੋ","ਸ਼ਾਮਲ ਹੋਣ ਲਈ ਧੰਨਵਾਦ","ਤੁਹਾਡੇ ਪ੍ਰੋਜੈਕਟ","ਹਾਲੇ ਕੋਈ ਪ੍ਰੋਜੈਕਟ ਨਹੀਂ।","ਨਵਾਂ ਪ੍ਰੋਜੈਕਟ ਬਣਾਓ","ਪ੍ਰੋਜੈਕਟ ਦਾ ਨਾਮ","ਤੁਸੀਂ ਕੀ ਬਣਾ ਰਹੇ ਹੋ?","ਲੰਬਾਈ (ਮੀਟਰ)","ਚੌੜਾਈ (ਮੀਟਰ)","ਪ੍ਰੋਜੈਕਟ ਸੰਭਾਲੋ","ਵਾਪਸ","ਹਟਾਓ","ਇਹ ਪ੍ਰੋਜੈਕਟ ਹਟਾਉਣਾ ਹੈ?"],
+      ["ਸਿਵਲ ਇੰਜੀਨੀਅਰ","ਆਰਕੀਟੈਕਟ","ਵਿਦਿਆਰਥੀ","ਠੇਕੇਦਾਰ","ਉਸਾਰੀ ਪ੍ਰੇਮੀ"],["ਘਰ","ਸਕੂਲ","ਹਸਪਤਾਲ","ਦਫ਼ਤਰ","ਮੰਦਰ","ਅਪਾਰਟਮੈਂਟ","ਸ਼ਾਪਿੰਗ ਕੰਪਲੈਕਸ","ਹੋਟਲ","ਲਾਇਬ੍ਰੇਰੀ","ਰੈਸਟੋਰੈਂਟ","ਕਮਿਊਨਿਟੀ ਹਾਲ","ਕਾਲਜ"],
+      ["ਨਕਸ਼ਾ","ਸਮੱਗਰੀ","ਸਮੱਗਰੀ ਸੂਚੀ","3D ਡਿਜ਼ਾਈਨ","ਅੰਦਰੂਨੀ ਸਜਾਵਟ","ਸਮਾਪਤ"],["← ਵਾਪਸ","ਅੱਗੇ →","ਮੁੱਖ ਪੰਨਾ","ਮੁਕੰਮਲ ✓"]],
+    or:["ଓଡ଼ିଆ",["ପ୍ରାଚୀନ ଜ୍ଞାନ। ଆଧୁନିକ ନିର୍ମାଣ।","ନିର୍ମାଣ ପୂର୍ବରୁ ଆପଣଙ୍କ ଭବନର ଯୋଜନା କରନ୍ତୁ। ସମସ୍ତଙ୍କ ପାଇଁ ମାଗଣା।","ଅତିଥି ଭାବେ ଆରମ୍ଭ କରନ୍ତୁ","ଅତିଥି ଭାବେ ଆପଣଙ୍କ ବିବରଣୀ କେବଳ ଏହି ବ୍ରାଉଜରରେ ରହିବ।","ଆପଣଙ୍କ ବିଷୟରେ କୁହନ୍ତୁ","ଆପଣଙ୍କ ନାମ","କମ୍ପାନୀ କିମ୍ବା କଲେଜ (ବୈକଳ୍ପିକ)","ଆପଣଙ୍କ ଭୂମିକା","ଆଗକୁ ବଢ଼ନ୍ତୁ","ଯୋଗ ଦେଇଥିବାରୁ ଧନ୍ୟବାଦ","ଆପଣଙ୍କ ପ୍ରକଳ୍ପ","ଏପର୍ଯ୍ୟନ୍ତ କୌଣସି ପ୍ରକଳ୍ପ ନାହିଁ।","ନୂଆ ପ୍ରକଳ୍ପ ତିଆରି କରନ୍ତୁ","ପ୍ରକଳ୍ପର ନାମ","ଆପଣ କ'ଣ ନିର୍ମାଣ କରୁଛନ୍ତି?","ଲମ୍ବ (ମିଟର)","ଓସାର (ମିଟର)","ପ୍ରକଳ୍ପ ସେଭ୍ କରନ୍ତୁ","ପଛକୁ","ଲିଭାନ୍ତୁ","ଏହି ପ୍ରକଳ୍ପ ଲିଭାଇବେ?"],
+      ["ସିଭିଲ ଇଞ୍ଜିନିୟର","ସ୍ଥପତି","ଛାତ୍ର","ଠିକାଦାର","ନିର୍ମାଣ ପ୍ରେମୀ"],["ଘର","ବିଦ୍ୟାଳୟ","ହାସପାତାଳ","କାର୍ଯ୍ୟାଳୟ","ମନ୍ଦିର","ଆପାର୍ଟମେଣ୍ଟ","ସପିଂ କମ୍ପ୍ଲେକ୍ସ","ହୋଟେଲ","ପୁସ୍ତକାଳୟ","ରେଷ୍ଟୁରାଣ୍ଟ","କମ୍ୟୁନିଟି ହଲ୍","କଲେଜ"],
+      ["ନକ୍ସା","ସାମଗ୍ରୀ","ସାମଗ୍ରୀ ତାଲିକା","3D ଡିଜାଇନ୍","ଭିତର ସଜାବଟ","ସମାପ୍ତ"],["← ପଛକୁ","ପରବର୍ତ୍ତୀ →","ମୁଖ୍ୟ ପୃଷ୍ଠା","ସମାପ୍ତ ✓"]],
+    as:["অসমীয়া",["প্ৰাচীন জ্ঞান। আধুনিক নিৰ্মাণ।","নিৰ্মাণৰ আগতে আপোনাৰ গৃহৰ পৰিকল্পনা কৰক। সকলোৰে বাবে বিনামূলীয়া।","অতিথি হিচাপে আৰম্ভ কৰক","অতিথি হিচাপে আপোনাৰ তথ্য কেৱল এই ব্ৰাউজাৰতে থাকিব।","আপোনাৰ বিষয়ে কওক","আপোনাৰ নাম","কোম্পানী বা মহাবিদ্যালয় (ঐচ্ছিক)","আপোনাৰ ভূমিকা","আগবাঢ়ক","যোগদান কৰাৰ বাবে ধন্যবাদ","আপোনাৰ প্ৰকল্পসমূহ","এতিয়াও কোনো প্ৰকল্প নাই।","নতুন প্ৰকল্প সৃষ্টি কৰক","প্ৰকল্পৰ নাম","আপুনি কি নিৰ্মাণ কৰিছে?","দীঘ (মিটাৰ)","বহল (মিটাৰ)","প্ৰকল্প সংৰক্ষণ কৰক","পিছলৈ","মচক","এই প্ৰকল্প মচিবনে?"],
+      ["অসামৰিক অভিযন্তা","স্থপতি","ছাত্ৰ","ঠিকাদাৰ","নিৰ্মাণ অনুৰাগী"],["ঘৰ","বিদ্যালয়","চিকিৎসালয়","কাৰ্যালয়","মন্দিৰ","এপাৰ্টমেণ্ট","শ্বপিং কমপ্লেক্স","হোটেল","পুথিভঁৰাল","ৰেষ্টুৰেণ্ট","কমিউনিটি হল","মহাবিদ্যালয়"],
+      ["নকশা","সামগ্ৰী","সামগ্ৰীৰ তালিকা","3D নকশা","ভিতৰুৱা সজ্জা","সমাপ্ত"],["← পিছলৈ","পৰৱৰ্তী →","গৃহ পৃষ্ঠা","শেষ ✓"]],
+    ur:["اردو",["قدیم حکمت۔ جدید تعمیر۔","تعمیر سے پہلے اپنی عمارت کی منصوبہ بندی کریں۔ سب کے لیے مفت۔","مہمان کے طور پر شروع کریں","مہمان کے طور پر آپ کی تفصیلات صرف اسی براؤزر میں رہتی ہیں۔","اپنے بارے میں بتائیں","آپ کا نام","کمپنی یا کالج (اختیاری)","آپ کا کردار","آگے بڑھیں","شامل ہونے کا شکریہ","آپ کے منصوبے","ابھی کوئی منصوبہ نہیں ہے۔","نیا منصوبہ بنائیں","منصوبے کا نام","آپ کیا بنا رہے ہیں؟","لمبائی (میٹر)","چوڑائی (میٹر)","منصوبہ محفوظ کریں","واپس","حذف کریں","یہ منصوبہ حذف کریں؟"],
+      ["سول انجینئر","آرکیٹیکٹ","طالب علم","ٹھیکیدار","تعمیر کا شوقین"],["گھر","اسکول","اسپتال","دفتر","مندر","اپارٹمنٹ","شاپنگ کمپلیکس","ہوٹل","لائبریری","ریستوراں","کمیونٹی ہال","کالج"],
+      ["نقشہ","مواد","مواد کی فہرست","3D ڈیزائن","اندرونی سجاوٹ","اختتام"],["← واپس","آگے →","ہوم","مکمل ✓"]],
+    ne:["नेपाली",["प्राचीन ज्ञान। आधुनिक निर्माण।","बनाउनु अघि आफ्नो भवनको योजना बनाउनुहोस्। सबैका लागि निःशुल्क।","अतिथिका रूपमा सुरु गर्नुहोस्","अतिथिका रूपमा तपाईंको विवरण यही ब्राउजरमा मात्र रहन्छ।","आफ्नो बारेमा भन्नुहोस्","तपाईंको नाम","कम्पनी वा कलेज (ऐच्छिक)","तपाईंको भूमिका","अगाडि बढ्नुहोस्","सामेल भएकोमा धन्यवाद","तपाईंका परियोजनाहरू","अहिलेसम्म कुनै परियोजना छैन।","नयाँ परियोजना बनाउनुहोस्","परियोजनाको नाम","तपाईं के बनाउँदै हुनुहुन्छ?","लम्बाइ (मिटर)","चौडाइ (मिटर)","परियोजना सुरक्षित गर्नुहोस्","पछाडि","मेट्नुहोस्","यो परियोजना मेट्ने?"],
+      ["सिभिल इन्जिनियर","वास्तुकार","विद्यार्थी","ठेकेदार","निर्माण प्रेमी"],["घर","विद्यालय","अस्पताल","कार्यालय","मन्दिर","अपार्टमेन्ट","सपिङ कम्प्लेक्स","होटल","पुस्तकालय","रेस्टुरेन्ट","सामुदायिक भवन","कलेज"],
+      ["नक्सा","सामग्री","सामग्री सूची","3D डिजाइन","आन्तरिक सजावट","समाप्त"],["← पछाडि","अर्को →","गृहपृष्ठ","समाप्त ✓"]],
+    es:["Español",["Sabiduría antigua. Construcción moderna.","Planifica tu edificio antes de construirlo. Gratis para todos.","Empezar como invitado","Como invitado, tus datos solo se guardan en este navegador.","Cuéntanos sobre ti","Tu nombre","Empresa o universidad (opcional)","Tu función","Continuar","Gracias por unirte","Tus proyectos","Aún no tienes proyectos.","Crear proyecto nuevo","Nombre del proyecto","¿Qué vas a construir?","Largo (metros)","Ancho (metros)","Guardar proyecto","Atrás","Eliminar","¿Eliminar este proyecto?"],
+      ["Ingeniero civil","Arquitecto","Estudiante","Contratista","Aficionado a la construcción"],["Casa","Escuela","Hospital","Oficina","Templo","Edificio de apartamentos","Centro comercial","Hotel","Biblioteca","Restaurante","Salón comunitario","Universidad"],
+      ["Plano","Materiales","Lista de materiales","Diseño 3D","Interiores","Final"],["← Atrás","Siguiente →","Inicio","Terminar ✓"]],
+    fr:["Français",["Sagesse ancienne. Construction moderne.","Planifiez votre bâtiment avant de le construire. Gratuit pour tous.","Commencer en invité","En invité, vos données restent uniquement dans ce navigateur.","Parlez-nous de vous","Votre nom","Entreprise ou école (facultatif)","Votre rôle","Continuer","Merci de nous rejoindre","Vos projets","Vous n'avez pas encore de projet.","Créer un projet","Nom du projet","Que construisez-vous ?","Longueur (mètres)","Largeur (mètres)","Enregistrer le projet","Retour","Supprimer","Supprimer ce projet ?"],
+      ["Ingénieur civil","Architecte","Étudiant","Entrepreneur","Passionné de construction"],["Maison","École","Hôpital","Bureau","Temple","Immeuble d'appartements","Centre commercial","Hôtel","Bibliothèque","Restaurant","Salle communautaire","Université"],
+      ["Plan","Matériaux","Liste des matériaux","Conception 3D","Intérieurs","Fin"],["← Retour","Suivant →","Accueil","Terminer ✓"]],
+    de:["Deutsch",["Alte Weisheit. Moderner Bau.","Planen Sie Ihr Gebäude, bevor Sie bauen. Kostenlos für alle.","Als Gast starten","Als Gast bleiben Ihre Daten nur in diesem Browser.","Erzählen Sie uns von sich","Ihr Name","Firma oder Hochschule (optional)","Ihre Rolle","Weiter","Danke fürs Mitmachen","Ihre Projekte","Sie haben noch keine Projekte.","Neues Projekt erstellen","Projektname","Was bauen Sie?","Länge (Meter)","Breite (Meter)","Projekt speichern","Zurück","Löschen","Dieses Projekt löschen?"],
+      ["Bauingenieur","Architekt","Student","Bauunternehmer","Bau-Enthusiast"],["Haus","Schule","Krankenhaus","Büro","Tempel","Mehrfamilienhaus","Einkaufszentrum","Hotel","Bibliothek","Restaurant","Gemeindehalle","Hochschule"],
+      ["Grundriss","Materialien","Materialliste","3D-Entwurf","Innenraum","Fertig"],["← Zurück","Weiter →","Start","Fertig ✓"]],
+    pt:["Português",["Sabedoria antiga. Construção moderna.","Planeje o seu edifício antes de construir. Grátis para todos.","Começar como convidado","Como convidado, os seus dados ficam apenas neste navegador.","Fale-nos sobre você","Seu nome","Empresa ou faculdade (opcional)","Sua função","Continuar","Obrigado por participar","Seus projetos","Você ainda não tem projetos.","Criar novo projeto","Nome do projeto","O que você vai construir?","Comprimento (metros)","Largura (metros)","Salvar projeto","Voltar","Excluir","Excluir este projeto?"],
+      ["Engenheiro civil","Arquiteto","Estudante","Empreiteiro","Entusiasta da construção"],["Casa","Escola","Hospital","Escritório","Templo","Prédio de apartamentos","Centro comercial","Hotel","Biblioteca","Restaurante","Salão comunitário","Faculdade"],
+      ["Planta","Materiais","Lista de materiais","Projeto 3D","Interiores","Fim"],["← Voltar","Avançar →","Início","Concluir ✓"]],
+    ar:["العربية",["حكمة قديمة. بناء حديث.","خطّط لمبناك قبل أن تبنيه. مجاني للجميع.","ابدأ كضيف","كضيف، تبقى بياناتك في هذا المتصفح فقط.","أخبرنا عن نفسك","اسمك","الشركة أو الكلية (اختياري)","دورك","متابعة","شكرًا لانضمامك","مشاريعك","ليس لديك مشاريع بعد.","إنشاء مشروع جديد","اسم المشروع","ماذا تبني؟","الطول (متر)","العرض (متر)","حفظ المشروع","رجوع","حذف","هل تريد حذف هذا المشروع؟"],
+      ["مهندس مدني","مهندس معماري","طالب","مقاول","محب للبناء"],["منزل","مدرسة","مستشفى","مكتب","معبد","مبنى شقق","مجمع تجاري","فندق","مكتبة","مطعم","قاعة مجتمعية","كلية"],
+      ["المخطط","المواد","قائمة المواد","تصميم ثلاثي الأبعاد","التصميم الداخلي","النهاية"],["← رجوع","التالي →","الرئيسية","إنهاء ✓"]],
+    zh:["中文",["古老智慧，现代建造。","先规划，再建造。人人免费使用。","以访客身份开始","以访客身份使用时，您的资料只保存在此浏览器中。","介绍一下您自己","您的姓名","公司或学校（选填）","您的角色","继续","感谢加入","您的项目","还没有项目。","新建项目","项目名称","您要建造什么？","长度（米）","宽度（米）","保存项目","返回","删除","删除此项目？"],
+      ["土木工程师","建筑师","学生","承包商","建筑爱好者"],["住宅","学校","医院","办公室","寺庙","公寓楼","购物中心","酒店","图书馆","餐厅","社区活动中心","学院"],
+      ["平面图","材料","材料清单","3D设计","室内","完成"],["← 返回","下一步 →","首页","完成 ✓"]],
+    ja:["日本語",["古代の知恵。現代の建築。","建てる前に建物を計画しましょう。誰でも無料です。","ゲストとして始める","ゲストの場合、情報はこのブラウザにのみ保存されます。","あなたについて教えてください","お名前","会社または学校（任意）","役割","続ける","ご参加ありがとうございます","あなたのプロジェクト","まだプロジェクトがありません。","新しいプロジェクトを作成","プロジェクト名","何を建てますか？","長さ（メートル）","幅（メートル）","プロジェクトを保存","戻る","削除","このプロジェクトを削除しますか？"],
+      ["土木技術者","建築家","学生","請負業者","建築好き"],["住宅","学校","病院","オフィス","寺院","集合住宅","ショッピングセンター","ホテル","図書館","レストラン","公民館","大学"],
+      ["平面図","材料","材料リスト","3D設計","インテリア","完了"],["← 戻る","次へ →","ホーム","完了 ✓"]],
+    ru:["Русский",["Древняя мудрость. Современное строительство.","Спланируйте здание до начала стройки. Бесплатно для всех.","Начать как гость","В режиме гостя ваши данные хранятся только в этом браузере.","Расскажите о себе","Ваше имя","Компания или вуз (необязательно)","Ваша роль","Продолжить","Спасибо, что присоединились","Ваши проекты","У вас пока нет проектов.","Создать проект","Название проекта","Что вы строите?","Длина (метры)","Ширина (метры)","Сохранить проект","Назад","Удалить","Удалить этот проект?"],
+      ["Инженер-строитель","Архитектор","Студент","Подрядчик","Любитель строительства"],["Дом","Школа","Больница","Офис","Храм","Многоквартирный дом","Торговый центр","Отель","Библиотека","Ресторан","Общественный зал","Колледж"],
+      ["План","Материалы","Список материалов","3D-проект","Интерьер","Готово"],["← Назад","Далее →","Главная","Готово ✓"]]
+  };
+  window.LANGS = [["en","English"],["hi","हिन्दी"],["kn","ಕನ್ನಡ"]];
+  window.STEPS = {}; window.NAVS = {}; window.RTL = ["ur","ar"];
+  for (const code in L) {
+    const [label, main, roles, types, steps, nav] = L[code];
+    const o = {}; ORDER.forEach((k, n) => o[k] = main[n]);
+    TEXT[code] = Object.assign({}, TEXT.en, o, { roles, types });
+    window.STEPS[code] = steps; window.NAVS[code] = nav;
+    window.LANGS.push([code, label]);
+  }
+  // sets the page language and text direction (Urdu and Arabic read right to left)
+  window.applyLang = code => { document.documentElement.lang = code; document.documentElement.dir = window.RTL.includes(code) ? "rtl" : "ltr"; };
+  if (data.lang && !TEXT[data.lang]) data.lang = "en";
+  if (data.lang) window.applyLang(data.lang);
 })();
 
 </script>
@@ -1768,7 +2925,7 @@ function efficiency(p) {
     .tiles { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-top:26px; }
     .tile { background:linear-gradient(160deg,#fff,#f8f0dc); border:1px solid #eadfc6; border-radius:16px; padding:14px; text-align:center; font-size:14px; }
     .tile b { display:block; font-size:28px; margin-bottom:4px; }
-    .langs { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; } .langs button { margin:0; padding:22px 8px; font-size:20px; }
+    .langs { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; } .langs button { margin:0; padding:16px 6px; font-size:18px; }
     .greet { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:20px; border-radius:18px; color:#fff; background:linear-gradient(120deg,#14284b,#2a5298); box-shadow:0 10px 26px rgba(20,40,75,.3); }
     .greet h2 { margin:2px 0; color:#fff; } .greet small { color:#f4e4b4; } .greet button { margin:0; background:linear-gradient(135deg,#e6c673,#b8923a); color:#14284b; }
     #helpBtn { bottom:88px !important; right:14px !important; z-index:6; }
@@ -1798,9 +2955,9 @@ function efficiency(p) {
     on("go", profile);
   };
   chooseLanguage = function () {
-    screen.innerHTML = `<h2>🌐 Choose your language</h2><div class="langs"><button data-l="en">English</button><button data-l="hi">हिन्दी</button><button data-l="kn">ಕನ್ನಡ</button></div>`;
+    screen.innerHTML = `<h2>🌐 Choose your language</h2><div class="langs">${(window.LANGS || [["en","English"]]).map(([c, n]) => `<button data-l="${c}">${n}</button>`).join("")}</div>`;
     screen.querySelectorAll("button").forEach(b => b.onclick = () => {
-      data.lang = b.dataset.l; document.documentElement.lang = data.lang; save();
+      data.lang = b.dataset.l; (window.applyLang || (c => document.documentElement.lang = c))(data.lang); save();
       data.profile ? dashboard() : welcome();
     });
   };
@@ -1822,8 +2979,10 @@ function efficiency(p) {
   };
   $("helpBtn").textContent = "💬 Help";
 
+  // version label, so you can tell which copy of the website is live
+  document.querySelector("main").insertAdjacentHTML("afterend", '<p id="ver" style="text-align:center;font-size:12px;color:#8a826f;margin:0 0 90px">Sthapatya version 8 · 8 Dec 2026</p>');
   // draw the new look straight away
-  if (data.lang) data.profile ? dashboard() : welcome();
+  if (data.lang) data.profile ? dashboard() : welcome(); else chooseLanguage();
 })();
 
 </script>

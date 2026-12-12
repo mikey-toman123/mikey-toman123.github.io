@@ -1,10 +1,9 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // THE ONLY CHANGE NEEDED: replace yourname@gmail.com with your Gmail
     function isHost() {
       return request.auth != null && request.auth.token.email_verified == true
-        && request.auth.token.email == 'yourname@gmail.com';
+        && request.auth.token.email == 'sthapatya1001@gmail.com';
     }
     // agents are added by the host inside the website (Host panel, Team)
     function isTeam() {
