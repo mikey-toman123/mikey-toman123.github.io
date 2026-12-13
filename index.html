@@ -232,8 +232,8 @@ function layoutRooms(p, L, W) {
 }
 
 // Sizes of the usual materials (suggested, the person can change them for each project)
-const SPEC = { "Cement":"50 kg bag (OPC/PPC 43 or 53 grade)", "Steel reinforcement bars":"Fe 500 bars, 12 m long; 8, 10, 12, 16, 20 mm", "Sand":"River or M-sand; 1 m³ ≈ 35.3 ft³ ≈ 1.5 tonne", "Coarse aggregate":"20 mm and 10 mm crushed stone; 1 m³ ≈ 1.5 tonne",
-  "Bricks":"Modular 190 × 90 × 90 mm (older size 230 × 110 × 75 mm)", "Fly ash bricks":"230 × 110 × 75 mm", "AAC blocks":"600 × 200 × 200 mm", "Concrete blocks":"400 × 200 × 200 mm", "Solid blocks":"400 × 200 × 200 mm", "Hollow blocks":"400 × 200 × 200 mm",
+const SPEC = { "Cement":"50 kg bag (1 bag ≈ 35 litres). OPC/PPC 43 or 53 grade", "Steel reinforcement bars":"Fe 500 bars, 12 m long. Weight per metre = d² ÷ 162 kg (d in mm): 12 mm bar = 0.89 kg/m", "Sand":"River or M-sand; 1 m³ ≈ 35.3 ft³ ≈ 1.5 tonne", "Coarse aggregate":"20 mm and 10 mm crushed stone; 1 m³ ≈ 1.5 tonne",
+  "Bricks":"Modular 190 × 90 × 90 mm (200 × 100 × 100 with mortar, so about 500 per m³ of wall). Older size 230 × 110 × 75 mm", "Fly ash bricks":"230 × 110 × 75 mm", "AAC blocks":"600 × 200 × 200 mm", "Concrete blocks":"400 × 200 × 200 mm", "Solid blocks":"400 × 200 × 200 mm", "Hollow blocks":"400 × 200 × 200 mm",
   "Floor tiles":"600 × 600 mm vitrified (2.8 tiles per m²)", "Paint":"20 litre bucket", "Granite":"20 mm slab", "Marble":"18 mm slab", "Plywood":"2440 × 1220 mm sheet, 12 mm", "Glass":"5 mm clear", "Doors":"Main 1000 × 2100 mm, rooms 900 × 2100 mm", "Windows":"1200 × 1200 mm" };
 const specOf = (p, m) => (p.specs && p.specs[m] !== undefined) ? p.specs[m] : (SPEC[m] || "");
 const money = v => (Math.round(v * 100) / 100).toLocaleString("en-IN", { maximumFractionDigits:2 });
@@ -2227,7 +2227,8 @@ function efficiency(p) {
     else {
       screen.innerHTML = `<h2>🎉 ${safe(p.name)} is saved</h2><p>${t().types[p.type]}: ${fmt(p.length)} × ${fmt(p.width)}, ${fmtA(p.length * p.width)}${p.floors > 1 ? ", " + p.floors + " floors" : ""}</p>
         <p>Materials in your list: <b>${(p.confirmed || []).length}</b></p><p class="note">${t().outline}</p>
-        <button type="button" class="alt" id="rate">Rate and suggest</button>`;
+        <button type="button" id="mathBtn">📐 Maths of this plan (the ancient principles applied to your plot)</button><button type="button" class="alt" id="rate">Rate and suggest</button>`;
+      $("mathBtn").onclick = () => { mathsLab(i); scrollTo(0, 0); };
       $("rate").onclick = () => { review(); scrollTo(0, 0); };
     }
     if ($("xBack")) $("xBack").hidden = true;
@@ -2422,9 +2423,9 @@ function efficiency(p) {
       if (look !== "cut") {
         const fz = -W/2;
         const portico = (n, wide) => { const pw = Math.min(L * .6, wide); for (let k = 0; k < n; k++) cyl(out, -pw/2 + k * pw / (n - 1), 0, fz - 1.4, .22, H, "#efe9dc", 10); cube(out, 0, H, fz - .8, pw + .6, .25, 2.2, "#c9c2b4", step); for (let k = 0; k < 3; k++) cube(out, 0, k * .17, fz - 2 - k * .3, pw + .6, .17, .5, "#cfc7b6", step); };
-        if (/hospital/i.test(kind)) { portico(4, 8); cube(out, 0, H - 1.4, fz - .06, 1.5, 1.5, .1, "#fff", step); cube(out, 0, H - 1.4 + .2, fz - .13, .35, 1.1, .05, "#c62828", step); cube(out, 0, H - 1.4 + .55, fz - .13, 1.1, .35, .05, "#c62828", step); }
-        else if (/school|college/i.test(kind)) { portico(4, 6); const fx = -L/2 - 1.8; cyl(out, fx, 0, fz - 1, .06, 7, "#9a9a9a", 6); [["#ff9933", 6.65], ["#ffffff", 6.4], ["#138808", 6.15]].forEach(([c, y]) => cube(out, fx + .6, y, fz - 1, 1.1, .25, .03, c, step)); cube(out, 0, H - .8, fz - .08, Math.min(L * .5, 7), .6, .1, "#14284b", step); }
-        else if (/library|community/i.test(kind)) portico(6, 9);
+        if (/hospital/i.test(kind)) { portico(4, 8); cyl(out, -L / 4, top + .26, 0, Math.min(3, W / 4), .08, "#1565c0", 20); cube(out, -L / 4, top + .34, 0, .4, .02, Math.min(3, W / 4), "#fff", step); cube(out, -L / 4, top + .34, 0, Math.min(3, W / 4), .02, .4, "#fff", step); cube(out, 0, H - 1.4, fz - .06, 1.5, 1.5, .1, "#fff", step); cube(out, 0, H - 1.4 + .2, fz - .13, .35, 1.1, .05, "#c62828", step); cube(out, 0, H - 1.4 + .55, fz - .13, 1.1, .35, .05, "#c62828", step); }
+        else if (/school|college/i.test(kind)) { portico(4, 6); cube(out, 0, top, fz + W * .3, 4, 2.6, 4, "#e7d3ac", step); cone(out, 0, top + 2.6, fz + W * .3, 3, 1.6, "#a8553c", 4); cyl(out, 0, top + 4.2, fz + W * .3, .05, 1.2, "#c9972b", 6); const fx = -L/2 - 1.8; cyl(out, fx, 0, fz - 1, .06, 7, "#9a9a9a", 6); [["#ff9933", 6.65], ["#ffffff", 6.4], ["#138808", 6.15]].forEach(([c, y]) => cube(out, fx + .6, y, fz - 1, 1.1, .25, .03, c, step)); cube(out, 0, H - .8, fz - .08, Math.min(L * .5, 7), .6, .1, "#14284b", step); }
+        else if (/library|community/i.test(kind)) { portico(6, 9); dome(out, 0, top, 0, Math.min(L, W) * .22, "#a8553c", .8); }
         else if (/shopping/i.test(kind)) { ["#c62828", "#1565c0", "#2e7d32", "#f9a825", "#6a1b9a"].forEach((c, k) => { for (let x = -L/2 + 2; x < L/2 - 1; x += 3.6) cube(out, x, H - .9, fz - .1 - (k ? 0 : 0), 2.6, .7, .1, ["#c62828", "#1565c0", "#2e7d32", "#f9a825", "#6a1b9a"][Math.floor((x + L/2) / 3.6) % 5], step); }); }
         else if (/restaurant/i.test(kind)) for (let x = -L/2 + .5, k = 0; x < L/2 - 1; x += 1.2, k++) cube(out, x, H - .7, fz - .8, 1.2, .08, 1.6, k % 2 ? "#ffffff" : "#c62828", step);
         else if (/hotel/i.test(kind)) { for (const x of [-3, 3]) cyl(out, x, 0, fz - 3.5, .25, H, "#efe9dc", 10); cube(out, 0, H, fz - 2, 7.2, .25, 3.4, "#c9c2b4", step); cube(out, 0, H - .9, fz - .08, 4, .6, .1, "#8a5a2a", step); }
@@ -2646,10 +2647,14 @@ function efficiency(p) {
         return `<p>Your plot is ${fmt(a)} × ${fmt(b)}, so length ÷ width = <b>${f(r, 3)}</b>. Closest classic ratio: <b>${near[0]}</b> (${f(near[1], 3)}), off by ${f(near[2], 1)} %.</p>
         <ul><li>To make the plot exactly golden, keep length ${fmt(a)} and set width = ${fmt(a / PHI)}.</li><li>To make it exactly 1 : √2, set width = ${fmt(a / R2)}.</li><li>Perimeter ${fmt(2 * (a + b))} for area ${fmtA(a * b)}. A square of the same area would have a perimeter of ${fmt(4 * Math.sqrt(a * b))}, so the nearer to a square, the less wall.</li></ul>`; } },
     { id:"units", icon:"📏", name:"Hasta and angula: the traditional measures", src:"Vedic and Shilpa texts",
-      idea:"Old texts measure buildings in the hasta (cubit, about 45.7 cm) and its 24 parts, the angula (about 1.9 cm). Because the same module is used everywhere, all parts of a building fit together.",
+      idea:"Old texts measure buildings in the hasta (cubit, about 45.7 cm) and its 24 parts, the angula (about 1.9 cm). A common ladder is: 8 yava = 1 angula, 12 angula = 1 vitasti (span), 24 angula = 1 hasta, 4 hasta = 1 danda. Texts differ a little. Because the same module is used everywhere, all parts of a building fit together.",
       modern:"This is modular coordination: choose one basic module (for example 300 mm or 600 mm) so that doors, tiles, blocks and rooms fit without cutting. Less cutting means less waste.",
       calc:(L, W) => `<p>1 hasta = 24 angula ≈ ${f(HASTA * 100, 1)} cm (old texts differ a little).</p><ul><li>Length ${fmt(L)} = <b>${f(L / HASTA, 2)} hasta</b> = ${f(L / HASTA * 24, 1)} angula.</li><li>Width ${fmt(W)} = <b>${f(W / HASTA, 2)} hasta</b> = ${f(W / HASTA * 24, 1)} angula.</li>
         <li>With a 600 mm module, your plot is ${f(L / 0.6, 2)} × ${f(W / 0.6, 2)} modules. Round to whole modules (${Math.round(L / 0.6) * 0.6} m × ${Math.round(W / 0.6) * 0.6} m) so that 600 × 600 mm tiles need no cutting.</li></ul>` },
+    { id:"dirs", icon:"🧭", name:"The eight directions (Ashta-dik)", src:"Sthapatya Veda and Vastu Shastra: the Vedic system of eight directions guarded by the Dikpalas",
+      idea:"Vedic building texts divide the horizon into eight directions of 45° each (east, south-east, south, south-west, west, north-west, north, north-east) and fit the rooms and doors to them. The app is named after Sthapatya Veda, the traditional science of building linked to the Atharvaveda.",
+      modern:"Today the same idea is solar orientation: a building's long sides face north and south so the low east and west sun heats it less, and rooms are placed by use (kitchen, bedrooms, living) against sun and wind.",
+      calc:(L, W) => `<p>The 360° circle ÷ 8 directions = <b>45°</b> each. Bearings: N 0°, NE 45°, E 90°, SE 135°, S 180°, SW 225°, W 270°, NW 315°.</p><ul><li>Your plot ${fmt(L)} × ${fmt(W)}: if the long side (${fmt(Math.max(L, W))}) runs east-west, the large faces face north and south.</li><li>A wall that faces west for 4 hours of low sun gets far more heat than one facing north. Check with the shanku method below.</li></ul>` },
     { id:"door", icon:"🚪", name:"Door proportion", src:"Brihat Samhita of Varahamihira (6th century CE), and other Vastu texts",
       idea:"Texts on doors describe a height about twice the width. Different texts give slightly different fractions.",
       modern:"Today's standard door is about 1.0 × 2.1 m, almost the same shape.",
@@ -2694,11 +2699,12 @@ function efficiency(p) {
     if (idx === undefined || idx === null || !data.projects[idx]) idx = data.projects.findIndex(p => !p.state);
     const start = data.projects[idx];
     screen.innerHTML = `<h2>📐 Maths of ancient architecture</h2>
-      <p>Mathematical principles from the Vedas, the Sulba Sutras, the Vastu and Shilpa texts and famous temples, applied to a <b>modern</b> building plan. Pick a project or type a plot, then open each principle.</p>
+      <p><b>The idea of this project:</b> take the mathematical principles that ancient Indian builders used, and apply them to modern buildings through mathematical modelling and computational thinking.</p><p>Mathematical principles from the Vedas, the Sulba Sutras, the Vastu and Shilpa texts and famous temples, applied to a <b>modern</b> building plan. Pick a project or type a plot, then open each principle.</p>
       <label for="mlProj">Use the plot of</label><select id="mlProj"><option value="">Type my own plot</option>${plots}</select>
       <div id="mlIn" style="display:flex;gap:8px;flex-wrap:wrap"><div style="flex:1;min-width:120px"><label for="mlL">Length (${UNITS[curUnit()][1]})</label><input id="mlL" type="number" step="any" min="0"></div><div style="flex:1;min-width:120px"><label for="mlW">Width (${UNITS[curUnit()][1]})</label><input id="mlW" type="number" step="any" min="0"></div></div>
       <p><label for="mlU" style="display:inline">📏 Measure in </label><select id="mlU" style="width:auto;display:inline">${Object.entries(UNITS).map(([k, v]) => `<option value="${k}"${k === curUnit() ? " selected" : ""}>${v[0]} (${v[1]})</option>`).join("")}</select></p>
       <div id="mlOut"></div>
+      <h2>🧩 Mathematical modelling and computational thinking in this app</h2><div id="mlCT"></div>
       <h2>🏛 Famous temples and their mathematics</h2><div id="mlTemples"></div>
       <h2>🌀 Computational thinking: a self-similar tower</h2><div id="mlFractal"></div>
       <h2>🧭 Finding east and west with a stick (Shanku)</h2><div id="mlShanku"></div>
@@ -2717,6 +2723,22 @@ function efficiency(p) {
     $("mlProj").onchange = () => { const q = data.projects[+$("mlProj").value]; if (q) fill(q.length, q.width); draw(); };
     $("mlL").oninput = $("mlW").oninput = draw;
     $("mlU").onchange = () => { const L = toM(+$("mlL").value), W = toM(+$("mlW").value); data.unit = $("mlU").value; save(); mathsLab(+$("mlProj").value || undefined); fill(L, W); draw(); };
+    const ct = () => {
+      const q = data.projects[+$("mlProj").value] || { length:toM(+$("mlL").value), width:toM(+$("mlW").value), type:0, floors:1 }, fl = q.floors || 1, area = q.length * q.width * fl;
+      const rows = Object.keys(PER_M2).map(k => `<tr><td>${k}</td><td>${PER_M2[k]} ${unitFor(k)} per m²</td><td>${PER_M2[k]} × ${f(area, 1)} = <b>${Math.ceil(PER_M2[k] * area)} ${unitFor(k)}</b></td></tr>`).join("");
+      $("mlCT").innerHTML = `<p>The app is a small <b>mathematical model</b>: it turns a building into numbers, applies rules, and checks the result. These are the four steps of computational thinking, and where the app uses each.</p>
+      <ol><li><b>Decomposition</b> (break a big problem into parts): building → rooms → walls → materials → cost.</li><li><b>Pattern recognition</b> (find what repeats): grids, symmetry, the same module, towers that copy themselves, rooms of similar shape.</li><li><b>Abstraction</b> (keep only what matters): a plot becomes length × width, a room becomes a rectangle with an area, a material becomes a quantity and a price.</li><li><b>Algorithm</b> (steps that always give an answer): see below.</li></ol>
+      <pre style="white-space:pre-wrap;background:#fffaf0;border:1px solid #eadfc6;border-radius:10px;padding:10px;font-size:13px">1. READ plot length L, width W, floors n, building type
+2. CHECK  L and W are at least the minimum for the type
+3. SPLIT  the plot into rooms, each room's share of area = its weight ÷ total weight
+4. ADD    a walking space (corridor) of width w between the rooms
+5. FOR EACH material: need = rate per m² × (L × W × n)
+6. COMPARE need with what the person has: shortage = need − have
+7. COST = sum over materials of (quantity × price per unit)</pre>
+      <p><b>Your project as a model</b> (plot ${fmt(q.length)} × ${fmt(q.width)}, ${fl} floor${fl > 1 ? "s" : ""}, total floor area ${fmtA(area)}):</p><div style="overflow-x:auto"><table><tr><th>Material</th><th>Rate (rule of thumb)</th><th>Minimum for your plan</th></tr>${rows}</table></div>
+      <p class="note">The rates are rough minimums from common Indian thumb rules, for one floor of a normal house. A structural engineer's design always overrides them.</p>`;
+    };
+    ct(); $("mlProj").addEventListener("change", ct); $("mlL").addEventListener("input", ct); $("mlW").addEventListener("input", ct);
     // temples
     $("mlTemples").innerHTML = TEMPLES.map((t, k) => `<details><summary><b>${t.name}</b></summary><p>${t.facts}</p><p><b>Mathematics you can find</b></p><ul>${t.math.map(m => `<li>${m}</li>`).join("")}</ul>
       ${t.apse ? `<p><b>Apse area calculator</b> (rectangle with a half-circle end): width <input id="apB" type="number" step="any" value="${r2(fromM(10))}" style="width:90px"> length <input id="apL" type="number" step="any" value="${r2(fromM(20))}" style="width:90px"> (${UNITS[curUnit()][1]})<br><span id="apOut"></span></p>` : ""}</details>`).join("")
@@ -2831,7 +2853,7 @@ function efficiency(p) {
     home(view);
     if (view) return;   // only on the main home list
     const tv = $("tv");
-    if (tv && !$("ml")) { tv.insertAdjacentHTML("beforebegin", '<button type="button" id="ml">📐 Maths of ancient architecture</button>'); $("ml").onclick = () => { mathsLab(); scrollTo(0, 0); }; }
+    if (tv && !$("ml")) { const nw = $("new") || tv; nw.insertAdjacentHTML("beforebegin", '<button type="button" id="ml" style="background:linear-gradient(135deg,#b8923a,#8a6a1f);color:#fff">📐 Maths of ancient architecture (start here)</button>'); $("ml").onclick = () => { mathsLab(); scrollTo(0, 0); }; }
   };
   TEXT.en.intro = "Plan your building with the mathematics of ancient Indian architecture: Vedic geometry, Vastu grids and temple proportions, applied to modern construction. Free for everyone.";
 })();
@@ -3006,9 +3028,68 @@ function efficiency(p) {
   $("helpBtn").textContent = "💬 Help";
 
   // version label, so you can tell which copy of the website is live
-  document.querySelector("main").insertAdjacentHTML("afterend", '<p id="ver" style="text-align:center;font-size:12px;color:#8a826f;margin:0 0 90px">Sthapatya version 10 · 12 Dec 2026</p>');
+  document.querySelector("main").insertAdjacentHTML("afterend", '<p id="ver" style="text-align:center;font-size:12px;color:#8a826f;margin:0 0 90px">Sthapatya version 12 · 13 Dec 2026</p>');
   // draw the new look straight away
   if (data.lang) data.profile ? dashboard() : welcome(); else chooseLanguage();
+})();
+
+</script>
+<script>
+/* Translates labels of the newer screens. Order of languages in each row: */
+(function(){
+var ORDER="hi,kn,ta,te,ml,mr,bn,gu,pa,or,as,ur,ne,es,fr,de,pt,ar,zh,ja,ru".split(",");
+var T={
+"Add":"जोड़ें|ಸೇರಿಸಿ|சேர்|చేర్చు|ചേർക്കുക|जोडा|যোগ করুন|ઉમેરો|ਜੋੜੋ|ଯୋଗ କରନ୍ତୁ|যোগ কৰক|شامل کریں|थप्नुहोस्|Añadir|Ajouter|Hinzufügen|Adicionar|إضافة|添加|追加|Добавить",
+"Cancel":"रद्द करें|ರದ್ದುಮಾಡಿ|ரத்து செய்|రద్దు చేయి|റദ്ദാക്കുക|रद्द करा|বাতিল|રદ કરો|ਰੱਦ ਕਰੋ|ବାତିଲ୍ କରନ୍ତୁ|বাতিল কৰক|منسوخ کریں|रद्द गर्नुहोस्|Cancelar|Annuler|Abbrechen|Cancelar|إلغاء|取消|キャンセル|Отмена",
+"Name":"नाम|ಹೆಸರು|பெயர்|పేరు|പേര്|नाव|নাম|નામ|ਨਾਮ|ନାମ|নাম|نام|नाम|Nombre|Nom|Name|Nome|الاسم|名称|名前|Название",
+"Save blueprint":"ब्लूप्रिंट सहेजें|ಬ್ಲೂಪ್ರಿಂಟ್ ಉಳಿಸಿ|வரைபடத்தைச் சேமி|బ్లూప్రింట్ సేవ్ చేయి|ബ്ലൂപ്രിന്റ് സേവ് ചെയ്യുക|ब्लूप्रिंट जतन करा|ব্লুপ্রিন্ট সংরক্ষণ|બ્લૂપ્રિન્ટ સાચવો|ਬਲੂਪ੍ਰਿੰਟ ਸੰਭਾਲੋ|ବ୍ଲୁପ୍ରିଣ୍ଟ ସେଭ୍ କରନ୍ତୁ|ব্লুপ্ৰিণ্ট সংৰক্ষণ কৰক|بلیو پرنٹ محفوظ کریں|ब्लुप्रिन्ट सुरक्षित गर्नुहोस्|Guardar plano|Enregistrer le plan|Grundriss speichern|Salvar planta|حفظ المخطط|保存图纸|設計図を保存|Сохранить чертёж",
+"Make this layout":"यह लेआउट बनाएँ|ಈ ವಿನ್ಯಾಸ ರಚಿಸಿ|இந்த அமைப்பை உருவாக்கு|ఈ లేఅవుట్ తయారుచేయి|ഈ ലേഔട്ട് ഉണ്ടാക്കുക|हा आराखडा तयार करा|এই লেআউট তৈরি করুন|આ લેઆઉટ બનાવો|ਇਹ ਲੇਆਉਟ ਬਣਾਓ|ଏହି ଲେଆଉଟ୍ ବନାନ୍ତୁ|এই লেআউট বনাওক|یہ ترتیب بنائیں|यो लेआउट बनाउनुहोस्|Crear esta distribución|Créer cette disposition|Diese Aufteilung erstellen|Criar esta disposição|إنشاء هذا التوزيع|生成此布局|このレイアウトを作成|Создать эту планировку",
+"Number of floors":"मंज़िलों की संख्या|ಮಹಡಿಗಳ ಸಂಖ್ಯೆ|தளங்களின் எண்ணிக்கை|అంతస్తుల సంఖ్య|നിലകളുടെ എണ്ണം|मजल्यांची संख्या|তলার সংখ্যা|માળની સંખ્યા|ਮੰਜ਼ਿਲਾਂ ਦੀ ਗਿਣਤੀ|ମହଲା ସଂଖ୍ୟା|মহলাৰ সংখ্যা|منزلوں کی تعداد|तल्लाको संख्या|Número de plantas|Nombre d'étages|Anzahl der Stockwerke|Número de andares|عدد الطوابق|楼层数|階数|Количество этажей",
+"Back to automatic layout":"स्वचालित लेआउट पर वापस|ಸ್ವಯಂಚಾಲಿತ ವಿನ್ಯಾಸಕ್ಕೆ ಹಿಂತಿರುಗಿ|தானியங்கி அமைப்புக்குத் திரும்பு|ఆటోమేటిక్ లేఅవుట్‌కు తిరిగి|ഓട്ടോമാറ്റിക് ലേഔട്ടിലേക്ക് മടങ്ങുക|स्वयंचलित आराखड्याकडे परत|স্বয়ংক্রিয় লেআউটে ফিরুন|આપોઆપ લેઆઉટ પર પાછા|ਆਟੋਮੈਟਿਕ ਲੇਆਉਟ 'ਤੇ ਵਾਪਸ|ସ୍ୱୟଂଚାଳିତ ଲେଆଉଟକୁ ଫେରନ୍ତୁ|স্বয়ংক্ৰিয় লেআউটলৈ ঘূৰি যাওক|خودکار ترتیب پر واپس|स्वचालित लेआउटमा फर्कनुहोस्|Volver a la distribución automática|Retour à la disposition automatique|Zurück zur automatischen Aufteilung|Voltar à disposição automática|العودة إلى التوزيع التلقائي|返回自动布局|自動レイアウトに戻る|Вернуться к автоматической планировке",
+"Edit this blueprint":"इस ब्लूप्रिंट को बदलें|ಈ ಬ್ಲೂಪ್ರಿಂಟ್ ಸಂಪಾದಿಸಿ|இந்த வரைபடத்தைத் திருத்து|ఈ బ్లూప్రింట్ సవరించు|ഈ ബ്ലൂപ്രിന്റ് എഡിറ്റ് ചെയ്യുക|हा ब्लूप्रिंट संपादित करा|এই ব্লুপ্রিন্ট সম্পাদনা করুন|આ બ્લૂપ્રિન્ટ સંપાદિત કરો|ਇਹ ਬਲੂਪ੍ਰਿੰਟ ਸੋਧੋ|ଏହି ବ୍ଲୁପ୍ରିଣ୍ଟ ସମ୍ପାଦନ କରନ୍ତୁ|এই ব্লুপ্ৰিণ্ট সম্পাদনা কৰক|یہ بلیو پرنٹ ترمیم کریں|यो ब्लुप्रिन्ट सम्पादन गर्नुहोस्|Editar este plano|Modifier ce plan|Diesen Grundriss bearbeiten|Editar esta planta|تعديل هذا المخطط|编辑此图纸|この設計図を編集|Изменить этот чертёж",
+"Add room":"कमरा जोड़ें|ಕೋಣೆ ಸೇರಿಸಿ|அறை சேர்|గది చేర్చు|മുറി ചേർക്കുക|खोली जोडा|ঘর যোগ করুন|રૂમ ઉમેરો|ਕਮਰਾ ਜੋੜੋ|କୋଠରୀ ଯୋଗ କରନ୍ତୁ|কোঠা যোগ কৰক|کمرہ شامل کریں|कोठा थप्नुहोस्|Añadir habitación|Ajouter une pièce|Raum hinzufügen|Adicionar cômodo|إضافة غرفة|添加房间|部屋を追加|Добавить комнату",
+"Add corridor":"गलियारा जोड़ें|ಕಾರಿಡಾರ್ ಸೇರಿಸಿ|நடைபாதை சேர்|కారిడార్ చేర్చు|ഇടനാഴി ചേർക്കുക|कॉरिडॉर जोडा|করিডর যোগ করুন|કોરિડોર ઉમેરો|ਲਾਂਘਾ ਜੋੜੋ|କରିଡର ଯୋଗ କରନ୍ତୁ|করিডৰ যোগ কৰক|راہداری شامل کریں|करिडोर थप्नुहोस्|Añadir pasillo|Ajouter un couloir|Flur hinzufügen|Adicionar corredor|إضافة ممر|添加走廊|廊下を追加|Добавить коридор",
+"Measure in":"इसमें नापें|ಇದರಲ್ಲಿ ಅಳೆಯಿರಿ|இதில் அளக்கவும்|ఇందులో కొలవండి|ഇതിൽ അളക്കുക|यात मोजा|এতে মাপুন|આમાં માપો|ਇਸ ਵਿੱਚ ਮਾਪੋ|ଏଥିରେ ମାପନ୍ତୁ|ইয়াত জোখক|اس میں ناپیں|यसमा नाप्नुहोस्|Medir en|Mesurer en|Messen in|Medir em|القياس بوحدة|测量单位|測定単位|Единицы измерения",
+"Maths of this plan":"इस प्लान का गणित|ಈ ಯೋಜನೆಯ ಗಣಿತ|இந்தத் திட்டத்தின் கணிதம்|ఈ ప్లాన్ గణితం|ഈ പ്ലാനിന്റെ ഗണിതം|या आराखड्याचे गणित|এই পরিকল্পনার গণিত|આ પ્લાનનું ગણિત|ਇਸ ਯੋਜਨਾ ਦਾ ਗਣਿਤ|ଏହି ଯୋଜନାର ଗଣିତ|এই পৰিকল্পনাৰ গণিত|اس منصوبے کی ریاضی|यो योजनाको गणित|Matemáticas de este plano|Les maths de ce plan|Mathematik dieses Plans|Matemática desta planta|رياضيات هذه الخطة|本方案的数学|この計画の数学|Математика этого плана",
+"Maths of ancient architecture":"प्राचीन वास्तुकला का गणित|ಪ್ರಾಚೀನ ವಾಸ್ತುಶಿಲ್ಪದ ಗಣಿತ|பண்டைய கட்டிடக்கலையின் கணிதம்|ప్రాచీన వాస్తు గణితం|പുരാതന വാസ്തുവിദ്യയുടെ ഗണിതം|प्राचीन स्थापत्याचे गणित|প্রাচীন স্থাপত্যের গণিত|પ્રાચીન સ્થાપત્યનું ગણિત|ਪ੍ਰਾਚੀਨ ਭਵਨ-ਨਿਰਮਾਣ ਦਾ ਗਣਿਤ|ପ୍ରାଚୀନ ସ୍ଥାପତ୍ୟର ଗଣିତ|প্ৰাচীন স্থাপত্যৰ গণিত|قدیم فنِ تعمیر کی ریاضی|प्राचीन वास्तुकलाको गणित|Matemáticas de la arquitectura antigua|Mathématiques de l'architecture ancienne|Mathematik der antiken Architektur|Matemática da arquitetura antiga|رياضيات العمارة القديمة|古代建筑中的数学|古代建築の数学|Математика древней архитектуры",
+"(start here)":"(यहाँ से शुरू करें)|(ಇಲ್ಲಿಂದ ಪ್ರಾರಂಭಿಸಿ)|(இங்கிருந்து தொடங்கு)|(ఇక్కడ మొదలుపెట్టండి)|(ഇവിടെ തുടങ്ങുക)|(येथून सुरू करा)|(এখান থেকে শুরু)|(અહીંથી શરૂ કરો)|(ਇੱਥੋਂ ਸ਼ੁਰੂ ਕਰੋ)|(ଏଠାରୁ ଆରମ୍ଭ)|(ইয়াৰ পৰা আৰম্ভ)|(یہاں سے شروع کریں)|(यहीँबाट सुरु गर्नुहोस्)|(empieza aquí)|(commencez ici)|(hier beginnen)|(comece aqui)|(ابدأ من هنا)|（从这里开始）|（ここから開始）|(начните здесь)",
+"Sacred architecture":"पवित्र वास्तुकला|ಪವಿತ್ರ ವಾಸ್ತುಶಿಲ್ಪ|புனிதக் கட்டிடக்கலை|పవిత్ర వాస్తుశిల్పం|പുണ്യ വാസ്തുവിദ്യ|पवित्र स्थापत्य|পবিত্র স্থাপত্য|પવિત્ર સ્થાપત્ય|ਪਵਿੱਤਰ ਭਵਨ-ਕਲਾ|ପବିତ୍ର ସ୍ଥାପତ୍ୟ|পবিত্ৰ স্থাপত্য|مقدس فنِ تعمیر|पवित्र वास्तुकला|Arquitectura sagrada|Architecture sacrée|Sakralarchitektur|Arquitetura sagrada|العمارة المقدسة|神圣建筑|聖なる建築|Сакральная архитектура",
+"Outside":"बाहर|ಹೊರಗೆ|வெளிப்புறம்|బయట|പുറം|बाहेर|বাইরে|બહાર|ਬਾਹਰ|ବାହାର|বাহিৰ|باہر|बाहिर|Exterior|Extérieur|Außen|Exterior|الخارج|外部|外観|Снаружи",
+"Inside with holy items":"पवित्र वस्तुओं सहित अंदर|ಪವಿತ್ರ ವಸ್ತುಗಳೊಂದಿಗೆ ಒಳಗೆ|புனிதப் பொருட்களுடன் உள்ளே|పవిత్ర వస్తువులతో లోపల|പുണ്യവസ്തുക്കളോടെ അകം|पवित्र वस्तूंसह आत|পবিত্র সামগ্রী সহ ভেতরে|પવિત્ર વસ્તુઓ સાથે અંદર|ਪਵਿੱਤਰ ਵਸਤੂਆਂ ਸਮੇਤ ਅੰਦਰ|ପବିତ୍ର ବସ୍ତୁ ସହିତ ଭିତରେ|পবিত্ৰ বস্তুৰ সৈতে ভিতৰত|مقدس اشیا کے ساتھ اندر|पवित्र वस्तुसहित भित्र|Interior con objetos sagrados|Intérieur avec objets sacrés|Innen mit heiligen Gegenständen|Interior com objetos sagrados|الداخل مع الأغراض المقدسة|内部（含圣物）|聖なる品々のある内部|Внутри со святынями",
+"Download list":"सूची डाउनलोड करें|ಪಟ್ಟಿ ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ|பட்டியலைப் பதிவிறக்கு|జాబితా డౌన్‌లోడ్ చేయి|പട്ടിക ഡൗൺലോഡ് ചെയ്യുക|यादी डाउनलोड करा|তালিকা ডাউনলোড|યાદી ડાઉનલોડ કરો|ਸੂਚੀ ਡਾਊਨਲੋਡ ਕਰੋ|ତାଲିକା ଡାଉନଲୋଡ୍|তালিকা ডাউনলোড কৰক|فہرست ڈاؤن لوڈ کریں|सूची डाउनलोड गर्नुहोस्|Descargar lista|Télécharger la liste|Liste herunterladen|Baixar lista|تنزيل القائمة|下载清单|リストをダウンロード|Скачать список",
+"Rate and suggest":"रेटिंग और सुझाव|ರೇಟ್ ಮಾಡಿ ಮತ್ತು ಸಲಹೆ ನೀಡಿ|மதிப்பிட்டு பரிந்துரை|రేట్ చేసి సూచించండి|റേറ്റ് ചെയ്ത് നിർദേശിക്കുക|रेट करा आणि सुचवा|রেটিং ও পরামর্শ|રેટ કરો અને સૂચવો|ਰੇਟ ਕਰੋ ਤੇ ਸੁਝਾਓ|ରେଟ୍ କରି ପରାମର୍ଶ ଦିଅନ୍ତୁ|ৰেট কৰি পৰামৰ্শ দিয়ক|ریٹ کریں اور تجویز دیں|रेट गरी सुझाव दिनुहोस्|Valorar y sugerir|Noter et suggérer|Bewerten und vorschlagen|Avaliar e sugerir|قيّم واقترح|评分与建议|評価と提案|Оценить и предложить",
+"Main features":"मुख्य विशेषताएँ|ಮುಖ್ಯ ಲಕ್ಷಣಗಳು|முக்கிய அம்சங்கள்|ముఖ్య లక్షణాలు|പ്രധാന സവിശേഷതകൾ|मुख्य वैशिष्ट्ये|প্রধান বৈশিষ্ট্য|મુખ્ય લક્ષણો|ਮੁੱਖ ਵਿਸ਼ੇਸ਼ਤਾਵਾਂ|ମୁଖ୍ୟ ବୈଶିଷ୍ଟ୍ୟ|মূল বৈশিষ্ট্য|اہم خصوصیات|मुख्य विशेषताहरू|Características principales|Caractéristiques principales|Hauptmerkmale|Principais características|الميزات الرئيسية|主要特点|主な特徴|Основные особенности",
+"Open 3D Studio":"3D स्टूडियो खोलें|3D ಸ್ಟೂಡಿಯೋ ತೆರೆಯಿರಿ|3D ஸ்டூடியோவைத் திற|3D స్టూడియో తెరువు|3D സ്റ്റുഡിയോ തുറക്കുക|3D स्टुडिओ उघडा|3D স্টুডিও খুলুন|3D સ્ટુડિયો ખોલો|3D ਸਟੂਡੀਓ ਖੋਲ੍ਹੋ|3D ଷ୍ଟୁଡିଓ ଖୋଲନ୍ତୁ|3D ষ্টুডিঅ' খোলক|3D اسٹوڈیو کھولیں|3D स्टुडियो खोल्नुहोस्|Abrir Estudio 3D|Ouvrir le Studio 3D|3D-Studio öffnen|Abrir Estúdio 3D|فتح استوديو 3D|打开3D工作室|3Dスタジオを開く|Открыть 3D-студию",
+"Mathematics applied in this building":"इस भवन में लागू गणित|ಈ ಕಟ್ಟಡದಲ್ಲಿ ಬಳಸಿದ ಗಣಿತ|இக்கட்டிடத்தில் பயன்படும் கணிதம்|ఈ భవనంలో వాడిన గణితం|ഈ കെട്ടിടത്തിൽ ഉപയോഗിച്ച ഗണിതം|या इमारतीत वापरलेले गणित|এই ভবনে প্রয়োগকৃত গণিত|આ ઇમારતમાં વપરાયેલું ગણિત|ਇਸ ਇਮਾਰਤ ਵਿੱਚ ਵਰਤਿਆ ਗਣਿਤ|ଏହି ଭବନରେ ପ୍ରୟୋଗ ହୋଇଥିବା ଗଣିତ|এই ভৱনত প্ৰয়োগ হোৱা গণিত|اس عمارت میں استعمال ہونے والی ریاضی|यो भवनमा प्रयोग गरिएको गणित|Matemáticas aplicadas en este edificio|Mathématiques appliquées dans ce bâtiment|In diesem Gebäude angewandte Mathematik|Matemática aplicada neste edifício|الرياضيات المطبّقة في هذا المبنى|此建筑中应用的数学|この建物に使われている数学|Математика в этом здании",
+"Holy items you can see inside":"अंदर दिखने वाली पवित्र वस्तुएँ|ಒಳಗೆ ಕಾಣುವ ಪವಿತ್ರ ವಸ್ತುಗಳು|உள்ளே காணும் புனிதப் பொருட்கள்|లోపల కనిపించే పవిత్ర వస్తువులు|അകത്ത് കാണാവുന്ന പുണ്യവസ്തുക്കൾ|आत दिसणाऱ्या पवित्र वस्तू|ভেতরে দেখা যায় এমন পবিত্র সামগ্রী|અંદર દેખાતી પવિત્ર વસ્તુઓ|ਅੰਦਰ ਦਿਸਦੀਆਂ ਪਵਿੱਤਰ ਵਸਤੂਆਂ|ଭିତରେ ଦେଖାଯାଉଥିବା ପବିତ୍ର ବସ୍ତୁ|ভিতৰত দেখা পবিত্ৰ বস্তু|اندر نظر آنے والی مقدس اشیا|भित्र देखिने पवित्र वस्तुहरू|Objetos sagrados que se ven dentro|Objets sacrés visibles à l'intérieur|Heilige Gegenstände im Inneren|Objetos sagrados visíveis no interior|الأغراض المقدسة المرئية في الداخل|内部可见的圣物|内部に見える聖なる品々|Святыни, видимые внутри",
+"Famous temples and their mathematics":"प्रसिद्ध मंदिर और उनका गणित|ಪ್ರಸಿದ್ಧ ದೇವಾಲಯಗಳು ಮತ್ತು ಅವುಗಳ ಗಣಿತ|புகழ்பெற்ற கோயில்களும் அவற்றின் கணிதமும்|ప్రసిద్ధ ఆలయాలు మరియు వాటి గణితం|പ്രശസ്ത ക്ഷേത്രങ്ങളും അവയുടെ ഗണിതവും|प्रसिद्ध मंदिरे आणि त्यांचे गणित|বিখ্যাত মন্দির ও তাদের গণিত|પ્રસિદ્ધ મંદિરો અને તેમનું ગણિત|ਮਸ਼ਹੂਰ ਮੰਦਰ ਅਤੇ ਉਨ੍ਹਾਂ ਦਾ ਗਣਿਤ|ପ୍ରସିଦ୍ଧ ମନ୍ଦିର ଓ ସେମାନଙ୍କ ଗଣିତ|বিখ্যাত মন্দিৰ আৰু সিহঁতৰ গণিত|مشہور مندر اور ان کی ریاضی|प्रसिद्ध मन्दिर र तिनको गणित|Templos famosos y sus matemáticas|Temples célèbres et leurs mathématiques|Berühmte Tempel und ihre Mathematik|Templos famosos e sua matemática|معابد مشهورة ورياضياتها|著名寺庙及其数学|有名な寺院とその数学|Знаменитые храмы и их математика",
+"Measure a picture of a building":"इमारत की तस्वीर नापें|ಕಟ್ಟಡದ ಚಿತ್ರವನ್ನು ಅಳೆಯಿರಿ|கட்டிடப் படத்தை அளக்கவும்|భవనం చిత్రాన్ని కొలవండి|കെട്ടിടത്തിന്റെ ചിത്രം അളക്കുക|इमारतीचे चित्र मोजा|ভবনের ছবি মাপুন|ઇમારતનું ચિત્ર માપો|ਇਮਾਰਤ ਦੀ ਤਸਵੀਰ ਮਾਪੋ|ଭବନର ଚିତ୍ର ମାପନ୍ତୁ|ভৱনৰ ছবি জোখক|عمارت کی تصویر ناپیں|भवनको तस्बिर नाप्नुहोस्|Medir una foto de un edificio|Mesurer une photo de bâtiment|Ein Gebäudefoto vermessen|Medir uma foto de um edifício|قياس صورة مبنى|测量建筑照片|建物の写真を測る|Измерить фото здания",
+"Clear marks":"निशान मिटाएँ|ಗುರುತುಗಳನ್ನು ಅಳಿಸಿ|குறிகளை அழி|గుర్తులు తొలగించు|അടയാളങ്ങൾ മായ്ക്കുക|खुणा पुसा|চিহ্ন মুছুন|નિશાન ભૂંસો|ਨਿਸ਼ਾਨ ਮਿਟਾਓ|ଚିହ୍ନ ଲିଭାନ୍ତୁ|চিন মচক|نشانات مٹائیں|चिन्ह हटाउनुहोस्|Borrar marcas|Effacer les marques|Markierungen löschen|Limpar marcas|مسح العلامات|清除标记|印を消す|Стереть метки",
+"✔ No mistakes found.":"✔ कोई गलती नहीं मिली।|✔ ಯಾವುದೇ ತಪ್ಪು ಕಂಡುಬಂದಿಲ್ಲ.|✔ தவறுகள் இல்லை.|✔ తప్పులు కనిపించలేదు.|✔ പിശകുകളൊന്നുമില്ല.|✔ कोणतीही चूक आढळली नाही.|✔ কোনো ভুল পাওয়া যায়নি।|✔ કોઈ ભૂલ મળી નથી.|✔ ਕੋਈ ਗਲਤੀ ਨਹੀਂ ਮਿਲੀ।|✔ କୌଣସି ତ୍ରୁଟି ମିଳିଲା ନାହିଁ।|✔ কোনো ভুল পোৱা নগ'ল।|✔ کوئی غلطی نہیں ملی۔|✔ कुनै गल्ती फेला परेन।|✔ No se encontraron errores.|✔ Aucune erreur trouvée.|✔ Keine Fehler gefunden.|✔ Nenhum erro encontrado.|✔ لم يتم العثور على أخطاء.|✔ 未发现错误。|✔ 間違いは見つかりませんでした。|✔ Ошибок не найдено.",
+"Wall, door and height details":"दीवार, दरवाज़े और ऊँचाई का विवरण|ಗೋಡೆ, ಬಾಗಿಲು ಮತ್ತು ಎತ್ತರದ ವಿವರ|சுவர், கதவு, உயர விவரங்கள்|గోడ, తలుపు, ఎత్తు వివరాలు|ഭിത്തി, വാതിൽ, ഉയര വിവരങ്ങൾ|भिंत, दरवाजा व उंचीचा तपशील|দেয়াল, দরজা ও উচ্চতার বিবরণ|દીવાલ, દરવાજા અને ઊંચાઈની વિગત|ਕੰਧ, ਦਰਵਾਜ਼ੇ ਤੇ ਉਚਾਈ ਦੇ ਵੇਰਵੇ|କାନ୍ଥ, କବାଟ ଓ ଉଚ୍ଚତା ବିବରଣୀ|বেৰ, দুৱাৰ আৰু উচ্চতাৰ বিৱৰণ|دیوار، دروازے اور اونچائی کی تفصیل|भित्ता, ढोका र उचाइको विवरण|Detalles de muros, puertas y alturas|Détails des murs, portes et hauteurs|Details zu Wänden, Türen und Höhen|Detalhes de paredes, portas e alturas|تفاصيل الجدار والباب والارتفاع|墙、门与高度详情|壁・ドア・高さの詳細|Стены, двери и высоты",
+"Standard layout for this building":"इस भवन का मानक लेआउट|ಈ ಕಟ್ಟಡದ ಪ್ರಮಾಣಿತ ವಿನ್ಯಾಸ|இக்கட்டிடத்தின் நிலையான அமைப்பு|ఈ భవనానికి ప్రామాణిక లేఅవుట్|ഈ കെട്ടിടത്തിന്റെ സ്റ്റാൻഡേർഡ് ലേഔട്ട്|या इमारतीचा मानक आराखडा|এই ভবনের আদর্শ লেআউট|આ ઇમારતનું પ્રમાણભૂત લેઆઉટ|ਇਸ ਇਮਾਰਤ ਦਾ ਮਿਆਰੀ ਲੇਆਉਟ|ଏହି ଭବନର ମାନକ ଲେଆଉଟ୍|এই ভৱনৰ মানক লেআউট|اس عمارت کی معیاری ترتیب|यो भवनको मानक लेआउट|Distribución estándar para este edificio|Disposition standard pour ce bâtiment|Standardaufteilung für dieses Gebäude|Disposição padrão para este edifício|التوزيع القياسي لهذا المبنى|此建筑的标准布局|この建物の標準レイアウト|Стандартная планировка здания"
+};
+var D={};Object.keys(T).forEach(function(k){var a=T[k].split("|");ORDER.forEach(function(l,i){(D[l]=D[l]||{})[k]=a[i];});});
+var busy=false;
+function lead(s){var m=s.match(/^[^A-Za-z0-9(✔]*/u);return m?m[0]:"";}
+function tr(s,l){var d=D[l];if(!d)return null;var t=s.trim();if(!t)return null;
+ var suf="",k=t;
+ if(/ \(start here\)$/.test(t)){suf=" "+d["(start here)"];k=t.replace(/ \(start here\)$/,"");}
+ if(d[k])return s.replace(t,d[k]+suf);
+ var ld=lead(k),core=k.slice(ld.length).replace(/[….]+$/,"");
+ if(core&&d[core])return s.replace(t,(ld+d[core]+suf).trim());
+ return null;}
+window.translateNew=function(root){
+ var l=(typeof data!=="undefined")&&data.lang;if(!l||!D[l]||busy)return;busy=true;
+ try{var w=document.createTreeWalker(root||document.body,NodeFilter.SHOW_TEXT,null),n,L=[];
+  while(n=w.nextNode())L.push(n);
+  L.forEach(function(n){var r=tr(n.nodeValue,l);if(r!==null&&r!==n.nodeValue)n.nodeValue=r;});
+  (root||document.body).querySelectorAll("input[type=button],input[placeholder]").forEach(function(e){
+   var r=tr(e.getAttribute("placeholder")||e.value||"",l);if(r){if(e.placeholder)e.placeholder=r;else e.value=r;}});
+ }catch(e){}busy=false;};
+var timer=null;
+new MutationObserver(function(){clearTimeout(timer);timer=setTimeout(function(){translateNew();},60);})
+ .observe(document.documentElement,{childList:true,subtree:true,characterData:true});
 })();
 
 </script>
